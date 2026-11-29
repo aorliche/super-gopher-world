@@ -17,7 +17,7 @@ const ZIGGY_DX = 2;			// Ziggy moves this fast per frame
 const ZIGGY_DY = 1;
 const ZIGGY_X_RADIUS = 200; // Ziggy travels twice this many pixels in x
 const ZIGGY_Y_RADIUS = 15;	// Ziggy travels twice this many pixels in y
-const ZIGGY_X_TO = ZIGGY_X_RADIUS/ZIGGY_DX + 50;	// Make sure ziggy doesn't get stuck
+const ZIGGY_X_TO = ZIGGY_X_RADIUS/ZIGGY_DX + 50;	// Make sure ziggy doesn't get stuck (timeout)
 const DAMAGE_BLINK_T = 5;	// Frames to blink on off for taking damage
 const DAMAGE_INV_T = 60;	// Invulnerable frames while can't take more damage
 const START_LIFE = 3;		// Lives you start with
@@ -25,6 +25,12 @@ const MAX_LIFE = 5;			// Max lives
 const HEART_SIZE = 32;		// HUD heart width
 const HEART_PAD = 10;		// HUD heart padding
 const HEART_TIME = 5;		// Heart exploding animation time
+const COIN_SPEED = 15;		// How fast collected coins jump up
+const COIN_SIZE = 40;		// HUD coin width
+const BOMB_VX = 20;			// Bomb release speed in x
+const BOMB_VY = 10;			// Bomb release speed in y
+const EXPLOSION_TIME = 5;	// Time it takes for explosion to reach its largest size
+const EXPLOSION_SIZE = 3;	// How much larger is explosion than its image
 
 // For terrain snapping to grid
 function locStr(p) {
@@ -396,6 +402,157 @@ class Heart extends Powerup {
 	}
 }
 
+class Coin extends Powerup {
+	constructor(rect, grid, images) {
+		super(rect, grid, images);
+		this.img = images['coin'];
+		this.launching = false;
+	}
+
+	collect() {
+		this.launching = true;
+	}
+	
+	draw(ctx) {
+		const x = this.rect.topLeft.x - this.grid.topLeft.x;
+		const y = this.rect.topLeft.y - this.grid.topLeft.y;
+		const w = this.img.width;
+		const h = this.img.height;
+		ctx.drawImage(this.img, x, y, w, h);
+	}
+
+	tick() {
+		if (this.launching) {
+			this.rect.topLeft.y -= COIN_SPEED;
+			const rect = this.grid.screenRectWithBuffer;
+			if (!rect.contains(this.rect.topLeft)) {
+				for (let i=0; i<this.grid.powerups.length; i++) {
+					if (this.grid.powerups[i] == this) {
+						this.grid.powerups.splice(i, 1);
+						i--;
+					}
+				}
+			}
+		}
+	}
+}
+
+class Bomb extends Powerup {
+	constructor(rect, grid, images) {
+		super(rect, grid, images);
+		this.lit = false;
+		this.vx = 0;
+		this.vy = 0;
+	}
+
+	collect() {
+		for (let i=0; i<this.grid.powerups.length; i++) {
+			if (this.grid.powerups[i] == this) {
+				this.grid.powerups.splice(i, 1);
+				break;
+			}
+		}
+	}
+
+	draw(ctx) {
+		const img = this.lit ? this.images['bomb-lit'] : this.images['bomb'];
+		const x = this.rect.topLeft.x - this.grid.topLeft.x;
+		const y = this.rect.topLeft.y - this.grid.topLeft.y;
+		ctx.drawImage(img, x, y);
+	}
+
+	explode() {
+		for (let i=0; i<this.grid.actors.length; i++) {
+			if (this.grid.actors[i] == this) {
+				this.grid.actors.splice(i, 1);
+				break;
+			}
+		}
+		const cx = this.rect.topLeft.x + this.rect.width/2;
+		const cy = this.rect.topLeft.y + this.rect.height/2;
+		const exp = new Explosion(new Rect(new Point(cx, cy), 1, 1), this.grid, this.images);
+		this.grid.powerups.push(exp);
+	}
+
+	tick() {
+		if (!this.lit) {
+			return;
+		}
+		this.vy += G;
+		this.rect.topLeft.x += this.vx;
+		this.rect.topLeft.y += this.vy;
+		const colliders = this.grid.getColliders(this);
+		if (colliders.length > 0) {
+			this.explode();
+		}
+	}
+}
+
+// Effects are categorized as powerups
+class Explosion extends Powerup {
+	constructor(rect, grid, images) {
+		super(rect, grid, images);
+		this.timer = 0;
+		this.img = this.images['explosion'];
+	}
+
+	draw(ctx) {
+		const x = this.rect.topLeft.x - this.grid.topLeft.x;
+		const y = this.rect.topLeft.y - this.grid.topLeft.y;
+		const w = this.rect.width;
+		const h = this.rect.height;
+		ctx.drawImage(this.img, x, y, w, h);
+	}
+
+	expand() {
+		const mult = EXPLOSION_SIZE * this.timer / EXPLOSION_TIME;
+		const cx = this.rect.topLeft.x + this.rect.width/2;
+		const cy = this.rect.topLeft.y + this.rect.height/2;
+		const w = this.img.width*mult;
+		const h = this.img.height*mult;
+		const x = cx - w/2;
+		const y = cy - h/2;
+		this.rect = new Rect(new Point(x, y), w, h);
+	}
+
+	tick() {
+		this.timer++;
+		if (this.timer == EXPLOSION_TIME) {
+			for (let i=0; i<this.grid.powerups.length; i++) {
+				if (this.grid.powerups[i] == this) {
+					this.grid.powerups.splice(i, 1);
+					return;
+				}
+			}
+		}
+		this.expand();
+	}
+}
+
+class Plant extends Actor {
+	constructor(rect, grid, images) {
+		super(rect, grid, images);
+		this.vx = 0;
+		this.vy = 0;
+	}
+	
+	draw(ctx) {
+		ctx.drawImage(this.images['plant'],
+			this.rect.topLeft.x - this.grid.topLeft.x,
+			this.rect.topLeft.y - this.grid.topLeft.y,
+		);
+	}
+
+	tick() {
+		const sav = this.rect.topLeft.clone();
+		this.vy += G;
+		this.rect.topLeft.x += this.vx;
+		this.rect.topLeft.y += this.vy;
+		const colliders = this.grid.getColliders(this);
+		colliders.forEach(c => walkBack(this, c, sav.clone()));
+	}
+}
+
 class Ziggy extends Actor {
 	constructor(rect, grid, images) {
 		super(rect, grid, images);
@@ -599,6 +756,8 @@ class Player extends Actor {
 			}
 		}
 		this.life = START_LIFE;
+		this.coins = 0;
+		this.bomb = false;
 		this.invTimer = 0;
 		// For respawning on death
 		this.lastPast = {rect: this.rect.clone(), life: this.life, vx: 0, vy: 0};
@@ -648,10 +807,16 @@ class Player extends Actor {
 			this.rect.topLeft.x - this.grid.topLeft.x,
 			this.rect.topLeft.y - this.grid.topLeft.y,
 		);
+		if (this.bomb) {
+			const bomb = this.images['bomb-lit'];
+			const x = this.rect.topLeft.x - this.grid.topLeft.x + this.rect.width/2 - bomb.width/2;
+			const y = this.rect.topLeft.y - this.grid.topLeft.y - bomb.height - 5;
+			ctx.drawImage(bomb, x, y);
+		}
 	}
 
 	keydown(e) {
-		if (!['w', 'a', 's', 'd', ' '].includes(e.key)) {
+		if (!['w', 'a', 's', 'd', ' ', 'e'].includes(e.key)) {
 			return false;
 		}
 		this.keys[e.key] = true;
@@ -733,6 +898,10 @@ class Player extends Actor {
 		if (this.keys['w'] && os) {
 			this.move(0, -16);
 		}
+		// Check if throwing bomb
+		if (this.keys['e'] && this.bomb) {
+			this.throwBomb();
+		}
 		// Check if on top of Ziggy
 		const ziggy = this.ziggy;
 		if (ziggy && ziggy.moving) {
@@ -752,7 +921,7 @@ class Player extends Actor {
 					this.takeDamage();
 				}
 			}
-			if (c instanceof Ziggy) {
+			if (c instanceof Ziggy || c instanceof Plant) {
 				this.takeDamage();
 			}
 			if (c instanceof Lava) {
@@ -770,19 +939,43 @@ class Player extends Actor {
 			if (c instanceof Lava) {
 				this.die();
 			}
+			if (c instanceof Plant) {
+				this.takeDamage();
+			}
 		});
 		// Consider collisions with powerups
 		for (let i=0; i<this.grid.powerups.length; i++) {
 			const pu = this.grid.powerups[i];
 			if (overlaps(this, pu)) {
-				if (pu instanceof Heart && !pu.exploding) {
+				if (pu instanceof Heart && !pu.exploding && this.life < MAX_LIFE) {
 					pu.explode();
-					if (this.life < MAX_LIFE) {
-						this.life++;
-					}
+					this.life++;
+				}
+				if (pu instanceof Coin && !pu.launching) {
+					pu.collect();
+					this.coins++;
+				}
+				// Lit bombs are actors
+				if (pu instanceof Bomb && !this.bomb) {
+					pu.collect();
+					this.bomb = true;
 				}
 			}
 		}
+	}
+
+	// We check for this.bomb in tick()
+	throwBomb() {
+		this.bomb = false;
+		const bombImg = this.images['bomb-lit'];
+		const x = this.rect.topLeft.x + this.rect.width/2 - bombImg.width/2;
+		const y = this.rect.topLeft.y - bombImg.height - 5;
+		const rect = new Rect(new Point(x, y), bombImg.width, bombImg.height);
+		const bomb = new Bomb(rect, this.grid, this.images);
+		bomb.lit = true;
+		bomb.vx = this.right ? BOMB_VX : -BOMB_VX;
+		bomb.vy = -BOMB_VY;
+		this.grid.actors.push(bomb);
 	}
 }
 
@@ -1327,6 +1520,24 @@ class HUD {
 				ctx.drawImage(img, x, y, HEART_SIZE, h);
 			}
 		}
+		// Player coins
+		const coin = this.images['coin'];
+		if (this.grid.player && coin) {
+			const cx = this.grid.canvas.width/2;
+			const y = 15;
+			const ow = coin.width;
+			const oh = coin.height;
+			const h = COIN_SIZE/ow * oh;
+			ctx.drawImage(coin, cx-COIN_SIZE-5, y, COIN_SIZE, h);
+			ctx.save();
+			ctx.font = 'bold ' + COIN_SIZE + 'px sans';
+			ctx.fillStyle = '#fd6';
+			ctx.strokeStyle = '#000';
+			ctx.lineWidth = 2;
+			ctx.fillText(this.grid.player.coins, cx+5, y+COIN_SIZE-6);
+			ctx.strokeText(this.grid.player.coins, cx+5, y+COIN_SIZE-6);
+			ctx.restore();
+		}
 	}
 }
 
@@ -1353,6 +1564,10 @@ window.addEventListener('load', e => {
 		"scroll-up.png", "scroll-down.png",
 		"ziggy-left.png", "ziggy-right.png",
 		"heart.png", "heart-empty.png",
+		"coin.png",
+		"plant.png",
+		"bomb.png", "bomb-lit.png",
+		"explosion.png",
 	];
 
 	imgRes.forEach(imgFname => {
@@ -1373,6 +1588,9 @@ window.addEventListener('load', e => {
 				palette.add('mushroom-man', images['mushroom-man-left']);
 				palette.add('ziggy', images['ziggy-left']);
 				palette.add('heart', images['heart']);
+				palette.add('coin', images['coin']);
+				palette.add('plant', images['plant']);
+				palette.add('bomb', images['bomb']);
 			}
 		});
 	});
@@ -1483,6 +1701,30 @@ window.addEventListener('load', e => {
 				grid,
 				images);
 			grid.addActor(h, true);
+		} else if (palette.placing == 'coin') {
+			const c = new Coin(
+				new Rect(gp,
+					images['coin'].width,
+					images['coin'].height),
+				grid,
+				images);
+			grid.addActor(c, true);
+		} else if (palette.placing == 'plant') {
+			const p = new Plant(
+				new Rect(gp,
+					images['plant'].width,
+					images['plant'].height),
+				grid,
+				images);
+			grid.addActor(p);
+		} else if (palette.placing == 'bomb') {
+			const b = new Bomb(
+				new Rect(gp,
+					images['bomb'].width,
+					images['bomb'].height),
+				grid,
+				images);
+			grid.addActor(b, true);
 		}
 	}
 
