@@ -29,8 +29,19 @@ const COIN_SPEED = 15;		// How fast collected coins jump up
 const COIN_SIZE = 40;		// HUD coin width
 const BOMB_VX = 20;			// Bomb release speed in x
 const BOMB_VY = 10;			// Bomb release speed in y
-const EXPLOSION_TIME = 5;	// Time it takes for explosion to reach its largest size
-const EXPLOSION_SIZE = 3;	// How much larger is explosion than its image
+const EXPLOSION_TIME = 8;	// Time it takes for explosion to reach its largest size
+const EXPLOSION_SIZE = 2.5;	// How much larger is explosion than its image
+const ORANGE_TIME = 100;	// Milliseconds for coins to spawn from orange box
+const ORANGE_DX = 20;		// Spread in coin shower x coordinate
+const GREEN_VY = 10;		// Speed crate is pushed up out of green box
+const GREEN_VX = 5;			// Speed crate is pushed to the side (random direction)
+const RED_RAISE_DY = 2;		// Speed bomb is raised every interval time
+const RED_RAISE_INTS = 10;	// Number of intervals bomb is raised
+const RED_RAISE_INT = 30;	// Milliseconds bomb is raised dy
+const BLUE_VY = 10;			// Speed mushroom man is pushed up out of the blue box
+const PIPE_TO = 40;			// Frames to swallow player in pipe
+const PIPE_CENTER_OFFSET = 5;	// Wiggle room for player to get to the center of the pipe
+const PIPE_DX = 2;			// Speed to move player to center
 
 // For terrain snapping to grid
 function locStr(p) {
@@ -224,6 +235,19 @@ class Actor {
 	die() {
 		this.vy = -20;
 		this.dead = true;
+		// Player will respawn automatically
+		if (this instanceof Player) {
+			return;
+		}
+		// Hopefully this isn't dangerous
+		setTimeout(() => {
+			for (let i=0; i<this.grid.actors.length; i++) {
+				if (this.grid.actors[i] == this) {
+					this.grid.actors.splice(i, 1);
+					break;
+				}
+			}
+		}, 3000);
 	}
 }
 
@@ -323,6 +347,140 @@ class Lava extends Actor {
 	}
 }
 
+// Bump from below to get goodies on top
+class QuestionBox extends Actor {
+	constructor(rect, grid, images, type) {
+		super(rect, grid, images);
+		this.type = type ?? 'orange';
+		this.coins = Math.ceil(20*Math.random());
+	}
+
+	activate() {
+		if (this.type == 'used') {
+			return;
+		}
+		if (this.type == 'orange') {
+			for (let i=0; i<this.coins; i++) {
+				setTimeout(() => {
+					const coinImg = this.images['coin'];
+					const x = this.rect.topLeft.x + this.rect.width/2 - coinImg.width/2 +
+						(Math.random()-0.5)*ORANGE_DX;
+					const y = this.rect.topLeft.y - coinImg.height - 2;
+					const coin = new Coin(new Rect(new Point(x, y), coinImg.width, coinImg.height),
+						this.grid,
+						this.images);
+					coin.collect();
+					this.grid.player.coins++;
+					this.grid.powerups.push(coin);
+				}, (i+0.5*Math.random())*ORANGE_TIME);
+			}
+		}
+		if (this.type == 'green') {
+			const crateImg = this.images['crate-1'];
+			const x = this.rect.topLeft.x + this.rect.width/2 - crateImg.width/2;
+			const y = this.rect.topLeft.y - crateImg.height - 2;
+			const crate = new Crate(new Rect(new Point(x, y), crateImg.width, crateImg.height),
+				this.grid,
+				this.images);
+			crate.vy = -GREEN_VY;
+			crate.vx = Math.random() > 0.5 ? -GREEN_VX : GREEN_VX;
+			this.grid.actors.push(crate);
+		}
+		if (this.type == 'red') {
+			const bombImg = this.images['bomb'];
+			const x = this.rect.topLeft.x + this.rect.width/2 - bombImg.width/2;
+			const y = this.rect.topLeft.y - bombImg.height - 2;
+			const bomb = new Bomb(new Rect(new Point(x, y), bombImg.width, bombImg.height),
+				this.grid,
+				this.images);
+			this.grid.powerups.push(bomb);
+			let timer = 0;
+			const task = setInterval(() => {
+				bomb.rect.topLeft.y -= RED_RAISE_DY;
+				timer++;
+				if (timer == RED_RAISE_INTS) {
+					clearInterval(task);
+				}
+			}, RED_RAISE_INT);
+		}
+		if (this.type == 'blue') {
+			const mmImg = this.images['mushroom-man-left'];
+			const x = this.rect.topLeft.x + this.rect.width/2 - mmImg.width/2;
+			const y = this.rect.topLeft.y - mmImg.height - 2;
+			const mm = new MushroomMan(new Rect(new Point(x, y), mmImg.width, mmImg.height),
+				this.grid,
+				this.images);
+			mm.vy = -BLUE_VY;
+			this.grid.actors.push(mm);
+		}
+		this.type = 'used';
+	}
+
+	draw(ctx) {
+		const img = this.images['qbox-' + this.type];
+		ctx.drawImage(img,
+			this.rect.topLeft.x - this.grid.topLeft.x,
+			this.rect.topLeft.y - this.grid.topLeft.y,
+		);
+	}
+}
+
+class Pipe extends Actor {
+	constructor(rect, grid, images, type) {
+		super(rect, grid, images);
+		this.timer = 0;
+		this.activated = false;
+	}
+
+	// Swallow up player
+	activate() {
+		this.activated = true;
+		// Remove player from actors
+		for (let i=0; i<this.grid.actors.length; i++) {
+			if (this.grid.actors[i] == this.grid.player) {
+				this.grid.actors.splice(i, 1);
+				break;
+			}
+		}
+	}
+
+	draw(ctx) {
+		if (this.activated) {
+			const player = this.grid.player;
+			const dy = this.timer / PIPE_TO * player.rect.height;
+			const x = player.rect.topLeft.x - this.grid.topLeft.x;
+			const y = player.rect.topLeft.y - this.grid.topLeft.y + dy;
+			const img = player.right ? this.images['gopher-right'] : this.images['gopher-left'];
+			ctx.drawImage(img, x, y);
+		}
+		const img = this.images['pipe'];
+		ctx.drawImage(img,
+			this.rect.topLeft.x - this.grid.topLeft.x,
+			this.rect.topLeft.y - this.grid.topLeft.y,
+		);
+	}
+
+	tick() {
+		if (this.activated && this.timer < PIPE_TO) {
+			this.timer++;
+			// Move player to the center of the pipe before swallowing
+			const pcx = this.grid.player.rect.topLeft.x + this.grid.player.rect.width/2;
+			const cx1 = this.rect.topLeft.x + this.rect.width/2 - PIPE_CENTER_OFFSET;
+			const cx2 = this.rect.topLeft.x + this.rect.width/2 + PIPE_CENTER_OFFSET;
+			if (pcx < cx1) {
+				this.grid.player.right = true;
+				this.timer--;
+				this.grid.player.rect.topLeft.x += PIPE_DX;
+			}
+			if (pcx > cx2) {
+				this.grid.player.right = false;
+				this.timer--;
+				this.grid.player.rect.topLeft.x -= PIPE_DX;
+			}
+		}
+	}
+}
+
 class Crate extends Actor {
 	constructor(rect, grid, images) {
 		super(rect, grid, images);
@@ -352,7 +510,12 @@ class Crate extends Actor {
 		this.rect.topLeft.x += this.vx;
 		this.rect.topLeft.y += this.vy;
 		const colliders = this.grid.getColliders(this);
-		colliders.forEach(c => walkBack(this, c, sav.clone()));
+		colliders.forEach(c => {
+			walkBack(this, c, sav.clone());
+			if (c instanceof Lava) {
+				this.die();
+			}
+		});
 	}
 }
 
@@ -526,6 +689,14 @@ class Explosion extends Powerup {
 			}
 		}
 		this.expand();
+		const colliders = this.grid.getColliders(this);
+		for (let i=0; i<colliders.length; i++) {
+			if (colliders[i] instanceof Player) {
+				colliders[i].takeDamage();
+			} else if (colliders[i] instanceof Actor) {
+				colliders[i].die();
+			}
+		}
 	}
 }
 
@@ -583,6 +754,13 @@ class Ziggy extends Actor {
 	}
 
 	tick() {
+		// Ziggy needs special dead code because he doesn't use vx and vy directly
+		if (this.dead) {
+			this.vy += G;
+			this.rect.topLeft.x += this.vx;
+			this.rect.topLeft.y += this.vy;
+			return;
+		}
 		this.moving = true;
 		if (this.rect.topLeft.x < this.xLimLeft) {
 			this.dx = Math.abs(this.dx);
@@ -624,6 +802,50 @@ class Ziggy extends Actor {
 				}
 			});
 		}
+	}
+}
+
+class Ferris extends Actor {
+	constructor(rect, grid, images) {
+		super(rect, grid, images);
+		this.dx = Math.random() > 0.5 ? -2 : 2;
+		this.vx = 0;
+		this.vy = 0;
+	}
+	
+	draw(ctx) {
+		ctx.drawImage(this.images['ferris'],
+			this.rect.topLeft.x - this.grid.topLeft.x,
+			this.rect.topLeft.y - this.grid.topLeft.y,
+		);
+	}
+	
+	// Mostly same as Mushroom Man
+	tick() {
+		this.rect.topLeft.x += this.dx;
+		let colliders = this.grid.getColliders(this);
+		if (colliders.length > 0) {
+			this.rect.topLeft.x -= this.dx;
+			this.dx = -this.dx;
+			colliders.forEach(c => {
+				if (c instanceof Player && this.up) {
+					c.takeDamage();
+				}
+			});
+			return;
+		}
+		const sav = this.rect.topLeft.clone();
+		this.vx = this.dx;
+		this.vy += G;
+		this.rect.topLeft.x += this.vx;
+		this.rect.topLeft.y += this.vy;
+		colliders = this.grid.getColliders(this);
+		colliders.forEach(c => {
+			walkBack(this, c, sav.clone());
+			if (c instanceof Lava) {
+				this.die();
+			}
+		});
 	}
 }
 
@@ -734,7 +956,12 @@ class MushroomMan extends Actor {
 		this.rect.topLeft.x += this.vx;
 		this.rect.topLeft.y += this.vy;
 		colliders = this.grid.getColliders(this);
-		colliders.forEach(c => walkBack(this, c, sav.clone()));
+		colliders.forEach(c => {
+			walkBack(this, c, sav.clone());
+			if (c instanceof Lava) {
+				this.die();
+			}
+		});
 	}
 }
 
@@ -755,10 +982,20 @@ class Player extends Actor {
 				i--;
 			}
 		}
+		// Reset any pipes
+		for (const locStr in grid.terrain) {
+			const item = grid.terrain[locStr];
+			if (item instanceof Pipe) {
+				item.activated = false;
+				item.timer = 0;
+			}
+		}
 		this.life = START_LIFE;
 		this.coins = 0;
 		this.bomb = false;
 		this.invTimer = 0;
+		// End of level
+		this.swallowed = false;
 		// For respawning on death
 		this.lastPast = {rect: this.rect.clone(), life: this.life, vx: 0, vy: 0};
 		this.lastCur = {rect: this.rect.clone(), life: this.life, vx: 0, vy: 0};
@@ -861,12 +1098,16 @@ class Player extends Actor {
 		colliders.forEach(c => walkBack(this, c, sav.clone()));
 	}
 
-	get onSurface() {
+	get surface() {
 		const sav = this.rect.topLeft.clone();
 		this.rect.topLeft.y += 1;
 		const colliders = this.grid.getColliders(this);
 		this.rect.topLeft = sav;
-		return colliders.length > 0;
+		return colliders;
+	}
+
+	get onSurface() {
+		return this.surface.length > 0;
 	}
 
 	get ziggy() {
@@ -881,10 +1122,23 @@ class Player extends Actor {
 	}
 
 	tick() {
+		if (this.swallowed) {
+			return;
+		}
 		if (this.invTimer > 0) {
 			this.invTimer--;
 		}
 		const os = this.onSurface;
+		if (os) {
+			const colliders = this.surface;
+			for (let i=0; i<colliders.length; i++) {
+				if (colliders[i] instanceof Pipe) {
+					colliders[i].activate();
+					this.swallowed = true;
+					return;
+				}
+			}
+		}
 		if (this.keys['a']) {
 			this.move(-5, 0);
 		}
@@ -941,6 +1195,10 @@ class Player extends Actor {
 			}
 			if (c instanceof Plant) {
 				this.takeDamage();
+			}
+			// Only allow activation from the bottom
+			if (c instanceof QuestionBox && this.rect.topLeft.y > (c.rect.topLeft.y + c.rect.height)) {
+				c.activate();
 			}
 		});
 		// Consider collisions with powerups
@@ -1568,6 +1826,9 @@ window.addEventListener('load', e => {
 		"plant.png",
 		"bomb.png", "bomb-lit.png",
 		"explosion.png",
+		"ferris.png",
+		"qbox-orange.png", "qbox-green.png", "qbox-red.png", "qbox-blue.png", "qbox-used.png",
+		"pipe.png",
 	];
 
 	imgRes.forEach(imgFname => {
@@ -1583,13 +1844,19 @@ window.addEventListener('load', e => {
 				palette.add('stone-floor', images['stone-floor']);
 				palette.add('bricks', images['bricks-1']);
 				palette.add('lava', images['lava-1']);
+				palette.add('qbox-orange', images['qbox-orange']);
+				palette.add('qbox-green', images['qbox-green']);
+				palette.add('qbox-red', images['qbox-red']);
+				palette.add('qbox-blue', images['qbox-blue']);
+				palette.add('pipe', images['pipe']);
 				palette.add('crate', images['crate-1']);
 				palette.add('gopher', images['gopher-right']);
 				palette.add('mushroom-man', images['mushroom-man-left']);
 				palette.add('ziggy', images['ziggy-left']);
+				palette.add('ferris', images['ferris']);
+				palette.add('plant', images['plant']);
 				palette.add('heart', images['heart']);
 				palette.add('coin', images['coin']);
-				palette.add('plant', images['plant']);
 				palette.add('bomb', images['bomb']);
 			}
 		});
@@ -1655,6 +1922,40 @@ window.addEventListener('load', e => {
 				new Rect(sp, 64, 64),
 				grid,
 				images);
+			grid.addTerrain(item);
+		} else if (palette.placing == 'qbox-orange') {
+			const item = new QuestionBox(
+				new Rect(sp, 64, 64),
+				grid,
+				images, 
+				'orange');
+			grid.addTerrain(item);
+		} else if (palette.placing == 'qbox-green') {
+			const item = new QuestionBox(
+				new Rect(sp, 64, 64),
+				grid,
+				images, 
+				'green');
+			grid.addTerrain(item);
+		} else if (palette.placing == 'qbox-red') {
+			const item = new QuestionBox(
+				new Rect(sp, 64, 64),
+				grid,
+				images, 
+				'red');
+			grid.addTerrain(item);
+		} else if (palette.placing == 'qbox-blue') {
+			const item = new QuestionBox(
+				new Rect(sp, 64, 64),
+				grid,
+				images, 
+				'blue');
+			grid.addTerrain(item);
+		} else if (palette.placing == 'pipe') {
+			const item = new Pipe(
+				new Rect(sp, 64, 128),
+				grid,
+				images)
 			grid.addTerrain(item);
 		}
 	}
@@ -1725,6 +2026,14 @@ window.addEventListener('load', e => {
 				grid,
 				images);
 			grid.addActor(b, true);
+		} else if (palette.placing == 'ferris') {
+			const f = new Ferris(
+				new Rect(gp,
+					images['ferris'].width,
+					images['ferris'].height),
+				grid,
+				images);
+			grid.addActor(f);
 		}
 	}
 
