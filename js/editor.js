@@ -42,6 +42,14 @@ const BLUE_VY = 10;			// Speed mushroom man is pushed up out of the blue box
 const PIPE_TO = 40;			// Frames to swallow player in pipe
 const PIPE_CENTER_OFFSET = 5;	// Wiggle room for player to get to the center of the pipe
 const PIPE_DX = 2;			// Speed to move player to center
+const BUTTON_SIZE = 32;		// Pixel size of button text
+const BUTTON_FG = '#fff';	// Color of button foreground
+const BUTTON_BG = '#74f';	// Color of button background
+const BUTTON_BORDER = '#41a';	// Border color of buttons
+const BUTTON_BORDER_WIDTH = 2;	// Width of button border
+const BUTTON_PAD = 12;		// Padding around text in button
+const TEXT_FG = '#f81';		// Label text color in menu
+const TEXT_SIZE = 42;		// Size of text in menu
 
 // For terrain snapping to grid
 function locStr(p) {
@@ -110,6 +118,85 @@ function walkBack(actor, obstacle, origTopLeft) {
 	} while (overlaps(actor, obstacle));
 	if (diff.dot(dd) > 0) {
 		actor.rect.topLeft = origTopLeft;
+	}
+}
+
+class Label {
+	constructor(topLeft, text, size, color) {
+		this.text = text;
+		this.size = size;
+		this.color = color;
+		const canvas = document.createElement('canvas');
+		const ctx = canvas.getContext('2d');
+		ctx.font = 'bold ' + size + 'px sans';
+		const tm = ctx.measureText(text);
+		const x = topLeft.x;
+		const y = topLeft.y + tm.actualBoundingBoxAscent;
+		const w = tm.width;
+		const h = tm.actualBoundingBoxAscent + tm.actualBoundingBoxDescent;
+		this.rect = new Rect(new Point(x, topLeft.y), w, h);
+		this.y = y;
+	}
+
+	draw(ctx) {
+		ctx.save();
+		ctx.font = 'bold ' + this.size + 'px sans';
+		ctx.fillStyle = this.color;
+		ctx.fillText(this.text, this.rect.topLeft.x, this.y);
+		ctx.strokeStyle = BUTTON_BORDER;
+		ctx.lineWidth = 1;
+		ctx.strokeText(this.text, this.rect.topLeft.x, this.y);
+		ctx.restore();
+	}
+}
+
+class Button {
+	constructor(topLeft, text, size, color, clickCb) {
+		const labTopLeft = new Point(topLeft.x + BUTTON_PAD, topLeft.y + BUTTON_PAD);
+		this.label = new Label(labTopLeft, text, size, BUTTON_FG);
+		this.color = BUTTON_BG;
+		this.clickCb = clickCb;
+		this.rect = new Rect(topLeft, 
+			this.label.rect.width + 2*BUTTON_PAD,
+			this.label.rect.height + 2*BUTTON_PAD);
+		this.visible = true;
+	}
+
+	click(p) {
+		if (this.rect.contains(p)) {
+			if (this.clickCb) {
+				this.clickCb();
+			}
+			return true;
+		}
+		return false;
+	}
+
+	draw(ctx) {
+		if (!this.visible) {
+			return;
+		}
+		ctx.fillStyle = this.color;
+		ctx.strokeStyle = BUTTON_BORDER;
+		ctx.lineWidth = BUTTON_BORDER_WIDTH;
+		ctx.fillRect(this.rect.topLeft.x, this.rect.topLeft.y, this.rect.width, this.rect.height);
+		ctx.strokeRect(this.rect.topLeft.x, this.rect.topLeft.y, this.rect.width, this.rect.height);
+		this.label.draw(ctx);
+	}
+
+	mousemove(p) {
+		if (this.rect.contains(p)) {
+			this.label.color = BUTTON_BG;
+			this.color = BUTTON_FG;
+		} else {
+			this.label.color = BUTTON_FG;
+			this.color = BUTTON_BG;
+		}
+	}
+
+	mouseout() {
+		this.label.color = BUTTON_FG;
+		this.color = BUTTON_BG;
 	}
 }
 
@@ -1237,6 +1324,150 @@ class Player extends Actor {
 	}
 }
 
+// Stringify in grid toJson method
+function actorToObj(actor) {
+	let obj = {};
+	if (actor instanceof StoneFloor) {
+		obj = {type: 'stone-floor', rect: actor.rect};
+	} else if (actor instanceof Bricks) {
+		obj = {type: 'bricks', rect: actor.rect};
+	} else if (actor instanceof Lava) {
+		obj = {type: 'lava', rect: actor.rect};
+	} else if (actor instanceof QuestionBox) {
+		if (actor.type == 'orange') {
+			obj = {type: 'qbox-orange', coins: actor.coins, rect: actor.rect};
+		} else if (actor.type == 'green') {
+			obj = {type: 'qbox-green', rect: actor.rect};
+		} else if (actor.type == 'red') {
+			obj = {type: 'qbox-red', rect: actor.rect};
+		} else if (actor.type == 'blue') {
+			obj = {type: 'qbox-blue', rect: actor.rect};
+		} else if (actor.type == 'used') {
+			obj = {type: 'qbox-used', rect: actor.rect};
+		}
+	} else if (actor instanceof Pipe) {
+		obj = {type: 'pipe', rect: actor.rect};
+	}
+	return obj;
+}
+
+// json is an object not a string value
+function loadActorObj(obj, grid, images) {
+	// All the terrain
+	if (obj.type == 'stone-floor') {
+		const item = new StoneFloor(
+			new Rect(new Point(obj.rect.topLeft.x, obj.rect.topLeft.y), 64, 64),
+			grid,
+			images);
+		grid.addTerrain(item);
+	} else if (obj.type == 'bricks') {
+		const item = new Bricks(
+			new Rect(new Point(obj.rect.topLeft.x, obj.rect.topLeft.y), 64, 64),
+			grid,
+			images);
+		grid.addTerrain(item);
+	} else if (obj.type == 'lava') {
+		const item = new Lava(
+			new Rect(new Point(obj.rect.topLeft.x, obj.rect.topLeft.y), 64, 64),
+			grid,
+			images);
+		grid.addTerrain(item);
+	} else if (obj.type.substr(0,4) == 'qbox') {
+		const type = obj.type.split('-')[1];
+		const item = new QuestionBox(
+			new Rect(new Point(obj.rect.topLeft.x, obj.rect.topLeft.y), 64, 64),
+			grid,
+			images, 
+			type);
+		// Only for orange qbox
+		item.coins = obj.coins;
+		grid.addTerrain(item);
+	} else if (obj.type == 'pipe') {
+		const item = new Pipe(
+			new Rect(new Point(obj.rect.topLeft.x, obj.rect.topLeft.y), 64, 128),
+			grid,
+			images);
+		grid.addTerrain(item);
+	
+	// All the mobile actors and powerups
+	} else if (obj.type == 'crate') {
+		const crate = new Crate(
+			new Rect(
+				new Point(obj.rect.topLeft.x, obj.rect.topLeft.y), 
+				obj.rect.width,
+				obj.rect.height),
+			grid,
+			images);
+		grid.addActor(crate);
+	} else if (obj.type == 'gopher') {
+		const player = new Player(
+			new Rect(
+				new Point(obj.rect.topLeft.x, obj.rect.topLeft.y), 
+				obj.rect.width,
+				obj.rect.height),
+			grid,
+			images);
+		grid.addActor(player);
+	} else if (obj.type == 'mushroom-man') {
+		const mm = new MushroomMan(
+			new Rect(
+				new Point(obj.rect.topLeft.x, obj.rect.topLeft.y), 
+				obj.rect.width,
+				obj.rect.height),
+			grid,
+			images);
+		grid.addActor(mm);
+		} else if (palette.placing == 'ziggy') {
+			const z = new Ziggy(
+				new Rect(gp,
+					images['ziggy-left'].width,
+					images['ziggy-left'].height),
+				grid,
+				images);
+			grid.addActor(z);
+		} else if (palette.placing == 'heart') {
+			const h = new Heart(
+				new Rect(gp,
+					images['heart'].width,
+					images['heart'].height),
+				grid,
+				images);
+			grid.addActor(h, true);
+		} else if (palette.placing == 'coin') {
+			const c = new Coin(
+				new Rect(gp,
+					images['coin'].width,
+					images['coin'].height),
+				grid,
+				images);
+			grid.addActor(c, true);
+		} else if (palette.placing == 'plant') {
+			const p = new Plant(
+				new Rect(gp,
+					images['plant'].width,
+					images['plant'].height),
+				grid,
+				images);
+			grid.addActor(p);
+		} else if (palette.placing == 'bomb') {
+			const b = new Bomb(
+				new Rect(gp,
+					images['bomb'].width,
+					images['bomb'].height),
+				grid,
+				images);
+			grid.addActor(b, true);
+		} else if (palette.placing == 'ferris') {
+			const f = new Ferris(
+				new Rect(gp,
+					images['ferris'].width,
+					images['ferris'].height),
+				grid,
+				images);
+			grid.addActor(f);
+		}
+}
+
 class Minimap {
 	constructor(grid) {
 		this.grid = grid;
@@ -1297,8 +1528,9 @@ class Minimap {
 }
 
 class Grid {
-	constructor(canvas, editing) {
+	constructor(canvas, images, editing) {
 		this.canvas = canvas;
+		this.images = images;
 		this.topLeft = new Point(0,0);
 		this.blockSize = 64;
 		this.moveSize = 16; // Should be factor of blockSize
@@ -1315,6 +1547,9 @@ class Grid {
 			rayTheta: Math.PI/10,
 			rotRate: 0.0005,
 		}, this);
+		for (let i=0; i<N_CLOUDS_START; i++) {
+			this.addCloud();
+		}
 		this.editing = editing ?? true;
 	}
 
@@ -1503,6 +1738,19 @@ class Grid {
 		}
 	}
 
+	loadJson(json) {
+		const obj = JSON.parse(json);
+		this.name = obj.name;
+		this.next = obj.next;
+		this.terrain = {};
+		this.actors = [];
+		this.powerups = [];
+		this.player = null;
+		obj.terrain.forEach(t => {
+			loadActorObj(t, this, this.images);
+		});
+	}
+
 	// Not used
 	get screenRect() {
 		return new Rect(this.topLeft.clone(), this.canvas.width, this.canvas.height);
@@ -1551,6 +1799,15 @@ class Grid {
 		if (this.clouds.length < N_CLOUDS) {
 			this.addCloud(true);
 		}
+	}
+
+	toJson() {
+		const obj = {name: this.name, next: this.next, terrain: []};
+		for (const locStr in this.terrain) {
+			const tj = actorToObj(this.terrain[locStr]);
+			obj.terrain.push(tj);
+		}
+		return JSON.stringify(obj);
 	}
 }
 
@@ -1799,13 +2056,471 @@ class HUD {
 	}
 }
 
+class TextField {
+	constructor(rect, size, color) {
+		this.rect = rect;
+		this.size = size;
+		this.color = color;
+		this.active = false;
+		this.hover = false;
+		this.text = '';
+	}
+
+	click(p) {
+		if (this.rect.contains(p)) {
+			this.active = true;
+			return true;
+		} else {
+			this.active = false;
+			return false;
+		}
+	}
+
+	keydown(e) {
+		if (!this.active) {
+			return false;
+		}
+		// Don't consume modifier key combos
+		if (e.altKey || e.ctrlKey || e.metaKey) {
+			return false;
+		}
+		if ('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890'.includes(e.key)) {
+			this.text += e.key;
+			// Keep it within the box
+			const ctx = document.createElement('canvas').getContext('2d');
+			ctx.font = 'bold ' + this.size + 'px sans';
+			const tm = ctx.measureText(this.text);
+			if (tm.width > this.rect.width - 2*BUTTON_PAD) {
+				this.text = this.text.substr(0, this.text.length-1);
+			}
+			return true;
+		}
+		if (e.key == 'Backspace') {
+			this.text = this.text.substr(0, this.text.length-1);
+			return true;
+		}
+		return false;
+	}
+
+	draw(ctx) {
+		ctx.fillStyle = this.active || this.hover ? '#fa2' : '#fd2';
+		ctx.fillRect(this.rect.topLeft.x, this.rect.topLeft.y, this.rect.width, this.rect.height);
+		ctx.font = 'bold ' + this.size + 'px sans';
+		ctx.fillStyle = this.color;
+		const x = this.rect.topLeft.x + BUTTON_PAD;
+		const y = this.rect.topLeft.y + BUTTON_PAD + this.size * 0.75;
+		ctx.fillText(this.text, x, y);
+		ctx.strokeStyle = BUTTON_BORDER;
+		ctx.lineWidth = 1;
+		ctx.strokeText(this.text, x, y);
+		ctx.strokeStyle = this.active || this.hover ? '#f00' : BUTTON_BORDER;
+		ctx.lineWidth = 2;
+		ctx.strokeRect(this.rect.topLeft.x, this.rect.topLeft.y, this.rect.width, this.rect.height);
+	}
+	
+	mousemove(p) {
+		this.hover = this.rect.contains(p);
+	}
+
+	mouseout() {
+		this.hover = false;
+	}
+}
+
+class LevelSpinner {
+	constructor(rect, size, color, n, images) {
+		this.main = new TextField(rect, size, color);
+		this.list = [];
+		for (let i=0; i<n; i++) {
+			const field = new TextField(new Rect(
+				new Point(rect.topLeft.x, rect.topLeft.y + 40 + (i+1)*(rect.height + 5)),
+				rect.width, rect.height),
+				size, color);
+			this.list.push(field);
+		}
+		this.up = images['scroll-up'];
+		this.down = images['scroll-down'];
+		this.upTopLeft = new Point(this.list[0].rect.topLeft.x + this.list[0].rect.width/2 
+			- this.up.width/2,
+			this.list[0].rect.topLeft.y - this.up.height - 5);
+		this.downTopLeft = new Point(this.list.at(-1).rect.topLeft.x + this.list.at(-1).rect.width/2
+			- this.down.width/2,
+			this.list.at(-1).rect.topLeft.y + this.list.at(-1).rect.height + 5);
+		this.upRect = new Rect(this.upTopLeft.clone(), this.up.width, this.up.height);
+		this.downRect = new Rect(this.downTopLeft.clone(), this.down.width, this.down.height);
+		
+		this.del = images['delete'];
+		this.delTopLeft = new Point(this.upTopLeft.x + this.upRect.width + 10, 
+			this.upTopLeft.y);
+		this.delRect = new Rect(this.delTopLeft.clone(), this.upRect.height, this.upRect.height);
+
+		this.startIdx = 0;
+		this.loadLevels();
+	}
+
+	click(p) {
+		// Yes, its weird these names are backwards but that's the correct behavior
+		if (this.upRect.contains(p)) {
+			this.scrollDown();
+			return true;
+		}
+		if (this.downRect.contains(p)) {
+			this.scrollUp();
+			return true;
+		}
+		if (this.delRect.contains(p)) {
+			this.main.text = '';
+			return true;
+		}
+		for (let i=0; i<this.list.length; i++) {
+			if (this.list[i].rect.contains(p)) {
+				if (this.list[i].text) {
+					this.main.text = this.list[i].text;
+				}
+				return true;
+			}
+		}
+		return false;
+	}
+
+	draw(ctx) {
+		this.main.draw(ctx);
+		for (let i=0; i<this.list.length; i++) {
+			this.list[i].draw(ctx);
+		}
+		ctx.strokeStyle = BUTTON_BORDER;
+		ctx.lineWidth = BUTTON_BORDER_WIDTH;
+		ctx.drawImage(this.up, this.upTopLeft.x, this.upTopLeft.y);
+		ctx.drawImage(this.down, this.downTopLeft.x, this.downTopLeft.y);
+		ctx.drawImage(this.del, this.delTopLeft.x, this.delTopLeft.y, this.delRect.width, 
+			this.delRect.height);
+	}
+
+	// TODO
+	loadLevels() {
+		this.levels = ['lvl1', 'lvl2', 'lvl3', 'lvl4', 'lvl5'];
+		this.populateList();
+		if (this.levels.length > 0) {
+			this.main.text = this.levels[0];
+		}
+	}
+
+	mousemove(p) {
+		this.list.forEach(tf => {
+			if (tf.text) {
+				tf.mousemove(p);
+			}
+		});
+	}
+
+	mouseout() {
+		this.list.forEach(tf => {
+			tf.mouseout();
+		});
+	}
+
+	populateList() {
+		for (let i=0; i<this.list.length && i<this.levels.length; i++) {
+			this.list[i].text = this.levels[this.startIdx + i];
+		}
+	}
+	
+	scrollDown() {
+		if (this.startIdx == 0) {
+			return;
+		}
+		this.startIdx--;
+		this.populateList();
+	}
+
+	scrollUp() {
+		if (this.startIdx + this.list.length >= this.levels.length) {
+			return;
+		}
+		this.startIdx++;
+		this.populateList();
+	}
+}
+
+class SaveLevelOverlay {
+	constructor(editor) {
+		this.editor = editor;
+		this.grid = editor.grid;
+		this.visible = false;
+		this.nameLabel = new Label(new Point(0,60),
+			'Level Name',
+			TEXT_SIZE,
+			TEXT_FG);
+		const cx = this.grid.canvas.width/2;
+		this.nameLabel.rect.topLeft.x = cx - this.nameLabel.rect.width - 10;
+		this.passLabel = new Label(new Point(0, this.nameLabel.rect.topLeft.y 
+			+ this.nameLabel.rect.height + 35),
+			'Password',
+			TEXT_SIZE,
+			TEXT_FG);
+		this.passLabel.rect.topLeft.x = cx - this.passLabel.rect.width - 10;
+		this.nextLabel = new Label(new Point(0, this.passLabel.rect.topLeft.y
+			+ this.passLabel.rect.height + 35),
+			'Next Level',
+			TEXT_SIZE,
+			TEXT_FG);
+		this.nextLabel.rect.topLeft.x = cx - this.nextLabel.rect.width - 10;
+		this.saveButton = new Button(
+			new Point(0, this.nextLabel.rect.topLeft.y + this.nextLabel.rect.height + 35),
+			'Save',
+			BUTTON_SIZE,
+			BUTTON_BG,
+			() => {
+				this.grid.name = this.nameField.text;
+				this.grid.next = this.levelSpinner.main.text;
+				const json = this.grid.toJson();
+				this.grid.loadJson(json, this.editor.palette.images);
+			});
+		this.saveButton.rect.topLeft.x = cx - this.saveButton.rect.width - 10;
+		this.saveButton.label.rect.topLeft.x = this.saveButton.rect.topLeft.x + BUTTON_PAD;
+		this.cancelButton = new Button(
+			new Point(0, this.saveButton.rect.topLeft.y + this.saveButton.rect.height + 15),
+			'Cancel',
+			BUTTON_SIZE,
+			BUTTON_BG,
+			() => {
+				this.visible = false;
+			});
+		this.cancelButton.rect.topLeft.x = cx - this.cancelButton.rect.width - 10;
+		this.cancelButton.label.rect.topLeft.x = this.cancelButton.rect.topLeft.x + BUTTON_PAD;
+		
+		this.nameField = new TextField(new Rect(new Point(
+			cx + 10, this.nameLabel.rect.topLeft.y-13),
+			300, 55), TEXT_SIZE, '#f55');
+		this.passField = new TextField(new Rect(new Point(
+			cx + 10, this.passLabel.rect.topLeft.y-13),
+			300, 55), TEXT_SIZE, '#f55');
+
+		// Wait until images load to add spinner as it depends on scroll-up and scroll-down
+		const task = setInterval(() => {
+			if (!this.editor.palette) {
+				return;
+			}
+			this.levelSpinner = new LevelSpinner(new Rect(new Point(
+				cx + 10, this.nextLabel.rect.topLeft.y-13),
+				300, 55), TEXT_SIZE, '#f55',
+				4, this.editor.palette.images);
+			clearInterval(task);
+		}, 500);
+	}
+
+	click(p) {
+		const c0 = this.nameField.click(p);
+		const c1 = this.passField.click(p);
+		const c2 = this.levelSpinner ? this.levelSpinner.click(p) : false;
+		const c3 = this.cancelButton.click(p);
+		const c4 = this.saveButton.click(p);
+		return c0 || c1 || c2 || c3 || c4;
+	}
+
+	draw(ctx) {
+		if (!this.visible) {
+			return;
+		}
+		this.nameLabel.draw(ctx);
+		this.passLabel.draw(ctx);
+		this.nextLabel.draw(ctx);
+		this.saveButton.draw(ctx);
+		this.cancelButton.draw(ctx);
+		this.nameField.draw(ctx);
+		this.passField.draw(ctx);
+		if (this.levelSpinner) {
+			this.levelSpinner.draw(ctx);
+		}
+	}
+
+	keydown(e) {
+		const k0 = this.nameField.keydown(e);
+		const k1 = this.passField.keydown(e);
+		return k0 || k1;
+	}
+
+	mousemove(p) {
+		this.saveButton.mousemove(p);
+		this.cancelButton.mousemove(p);
+		this.nameField.mousemove(p);
+		this.passField.mousemove(p);
+		if (this.levelSpinner) {
+			this.levelSpinner.mousemove(p);
+		}
+	}
+
+	mouseout() {
+		this.saveButton.mouseout();
+		this.cancelButton.mouseout();
+		this.nameField.mouseout();
+		this.passField.mouseout();
+		if (this.levelSpinner) {
+			this.levelSpinner.mouseout();
+		}
+	}
+}
+
+class LoadLevelOverlay {
+	constructor(editor) {
+		this.editor = editor;
+		this.grid = editor.grid;
+		this.visible = false;
+		const cx = editor.grid.canvas.width/2;
+		this.levelLabel = new Label(new Point(0,70),
+			'Level to Load',
+			TEXT_SIZE,
+			TEXT_FG);
+		this.levelLabel.rect.topLeft.x = cx - this.levelLabel.rect.width - 10;
+		this.loadButton = new Button(
+			new Point(0, this.levelLabel.rect.topLeft.y + this.levelLabel.rect.height + 35),
+			'Load',
+			BUTTON_SIZE,
+			BUTTON_BG);
+		this.loadButton.rect.topLeft.x = cx - this.loadButton.rect.width - 10;
+		this.loadButton.label.rect.topLeft.x = this.loadButton.rect.topLeft.x + BUTTON_PAD;
+		this.cancelButton = new Button(
+			new Point(0, this.loadButton.rect.topLeft.y + this.loadButton.rect.height + 15),
+			'Cancel',
+			BUTTON_SIZE,
+			BUTTON_BG,
+			() => {
+				this.visible = false;
+			});
+		this.cancelButton.rect.topLeft.x = cx - this.cancelButton.rect.width - 10;
+		this.cancelButton.label.rect.topLeft.x = this.cancelButton.rect.topLeft.x + BUTTON_PAD;
+
+		// Wait until images load to add spinner as it depends on scroll-up and scroll-down
+		const task = setInterval(() => {
+			if (!this.editor.palette) {
+				return;
+			}
+			this.levelSpinner = new LevelSpinner(new Rect(new Point(
+				cx + 10, 60),
+				300, 55), TEXT_SIZE, '#f55',
+				6, this.editor.palette.images);
+			clearInterval(task);
+		}, 500);
+	}
+	
+	click(p) {
+		if (!this.visible) {
+			return false;
+		}
+		const c0 = this.levelSpinner ? this.levelSpinner.click(p) : false;
+		const c1 = this.loadButton.click(p);
+		const c2 = this.cancelButton.click(p);
+		return c0 || c1;
+	}
+
+	draw(ctx) {
+		if (!this.visible) {
+			return;
+		}
+		this.levelLabel.draw(ctx);
+		this.loadButton.draw(ctx);
+		this.cancelButton.draw(ctx);
+		if (this.levelSpinner) {
+			this.levelSpinner.draw(ctx);
+		}
+	}
+
+	mousemove(p) {
+		this.loadButton.mousemove(p);
+		this.cancelButton.mousemove(p);
+		if (this.levelSpinner) {
+			this.levelSpinner.mousemove(p);
+		}
+	}
+
+	mouseout() {
+		this.loadButton.mouseout();
+		this.cancelButton.mouseout();
+		if (this.levelSpinner) {
+			this.levelSpinner.mouseout();
+		}
+	}
+}
+
+class EditorOverlay {
+	constructor(grid, images) {
+		this.grid = grid;
+		this.minimap = new Minimap(grid);
+		const bh = grid.canvas.height - BUTTON_SIZE - 2*BUTTON_PAD - 10;
+		this.save = new Button(new Point(20, bh), 
+			'Save Level', 
+			BUTTON_SIZE, 
+			BUTTON_BG, 
+			() => {
+				this.saveOverlay.visible = true;
+				this.levelOverlay.visible = false;
+			});
+		this.load = new Button(new Point(40+this.save.rect.width, bh),
+			'Load Level',
+			BUTTON_SIZE,
+			BUTTON_BG,
+			() => {
+				this.saveOverlay.visible = false;
+				this.levelOverlay.visible = true;
+			});
+		// Initialize palette only after we've loaded images
+		this.palette = null;
+		this.saveOverlay = new SaveLevelOverlay(this);
+		this.levelOverlay = new LoadLevelOverlay(this);
+	}
+
+	click(p) {
+		const c0 = this.save.click(p);
+		const c1 = this.load.click(p);
+		const c2 = this.palette ? this.palette.click(p) : false;
+		const c3 = this.saveOverlay.click(p);
+		const c4 = this.levelOverlay.click(p);
+		return c0 || c1 || c2 || c3 || c4;
+	}
+
+	draw(ctx) {
+		this.minimap.draw(ctx);
+		this.save.draw(ctx);
+		this.load.draw(ctx);
+		if (this.palette) {
+			this.palette.draw(ctx);
+		}
+		this.saveOverlay.draw(ctx);
+		this.levelOverlay.draw(ctx);
+	}
+
+	keydown(e) {
+		const k0 = this.saveOverlay.keydown(e);
+		return k0;
+	}
+
+	mousemove(p) {
+		this.save.mousemove(p);
+		this.load.mousemove(p);
+		if (this.palette) {
+			this.palette.mousemove(p);
+		}
+		this.saveOverlay.mousemove(p);
+		this.levelOverlay.mousemove(p);
+	}
+
+	mouseout() {
+		this.save.mouseout();
+		this.load.mouseout();
+		if (this.palette) {
+			this.palette.mouseout();
+		}
+		this.saveOverlay.mouseout();
+		this.levelOverlay.mouseout();
+	}
+}
+
 window.addEventListener('load', e => {
 	const canvas = $('#editor-canvas');
-	const grid = new Grid(canvas);
-	const minimap = new Minimap(grid);
 	const images = {};
-	let palette = null; // Initialize palette only after we've loaded images
+	const grid = new Grid(canvas, images, true);
 	const hud = new HUD(grid, images);
+	const overlay = new EditorOverlay(grid);
 
 	let nLoaded = 0;
 	// Load images
@@ -1839,7 +2554,7 @@ window.addEventListener('load', e => {
 		img.addEventListener('load', () => {
 			nLoaded++;
 			if (nLoaded == imgRes.length) {
-				palette = new Palette({images, canvas});
+				const palette = new Palette({images, canvas});
 				palette.add('delete', images['delete']);
 				palette.add('stone-floor', images['stone-floor']);
 				palette.add('bricks', images['bricks-1']);
@@ -1858,18 +2573,17 @@ window.addEventListener('load', e => {
 				palette.add('heart', images['heart']);
 				palette.add('coin', images['coin']);
 				palette.add('bomb', images['bomb']);
+				// Initialize in overlay
+				overlay.palette = palette;
 			}
 		});
 	});
 
-	for (let i=0; i<N_CLOUDS_START; i++) {
-		grid.addCloud();
-	}
-
 	document.addEventListener('keydown', e => {
 		// Prevent default only if we consume the keypress
-		let gc = grid.keydown(e);
-		if (gc) {
+		const gc = grid.keydown(e);
+		const ed = overlay.keydown(e);
+		if (gc || ed) {
 			e.preventDefault();
 		}
 	});
@@ -1879,6 +2593,7 @@ window.addEventListener('load', e => {
 	});
 
 	function tryDelete(p) {
+		const palette = overlay.palette;
 		if (palette.placing == 'delete') {
 			const gp = grid.getGridPoint(p);
 			const sp = grid.getSnapToGrid(gp);
@@ -1904,6 +2619,7 @@ window.addEventListener('load', e => {
 	}
 
 	function tryPlaceTerrain(p) {
+		const palette = overlay.palette;
 		const sp = grid.getSnapToGrid(grid.getGridPoint(p));
 		if (palette.placing == 'stone-floor') {
 			const item = new StoneFloor(
@@ -1961,6 +2677,7 @@ window.addEventListener('load', e => {
 	}
 
 	function tryPlaceActor(p) {
+		const palette = overlay.palette;
 		const gp = grid.getGridPoint(p);
 		if (palette.placing == 'crate') {
 			const crate = new Crate(
@@ -2044,20 +2761,17 @@ window.addEventListener('load', e => {
 			tryPlaceTerrain(p);
 			tryPlaceActor(p);
 		} else {
-			const gp = grid.getGridPoint(p);
-			if (palette) {
-				palette.mousemove(p);
-			}
+			overlay.mousemove(p);
 		}
 	});
 
 	canvas.addEventListener('mouseout', e => {
-		palette.mouseout();
+		overlay.mouseout();
 	});
 
 	canvas.addEventListener('click', e => {
 		const p = new Point(e.offsetX, e.offsetY);
-		if (palette.click(p)) {
+		if (overlay.click(p)) {
 			return;
 		}
 		tryDelete(p);
@@ -2070,10 +2784,7 @@ window.addEventListener('load', e => {
 		ctx.clearRect(0, 0, canvas.width, canvas.height);
 		grid.draw();
 		hud.draw(ctx);
-		if (palette) {
-			palette.draw(ctx);
-		}
-		minimap.draw(ctx);
+		overlay.draw(ctx);
 	}
 
 	// Animation
