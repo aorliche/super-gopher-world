@@ -1084,8 +1084,8 @@ class Player extends Actor {
 		// End of level
 		this.swallowed = false;
 		// For respawning on death
-		this.lastPast = {rect: this.rect.clone(), life: this.life, vx: 0, vy: 0};
-		this.lastCur = {rect: this.rect.clone(), life: this.life, vx: 0, vy: 0};
+		this.lastPast = {rect: this.rect.clone(), life: this.life, vx: 0, vy: 0, bomb: false};
+		this.lastCur = {rect: this.rect.clone(), life: this.life, vx: 0, vy: 0, bomb: false};
 		this.intId = setInterval(() => {
 			if (this.life > 0 && this.onSurface) {
 				this.lastPast = this.lastCur;
@@ -1094,6 +1094,7 @@ class Player extends Actor {
 					life: this.life,
 					vx: this.vx,
 					vy: this.vy,
+					bomb: this.bomb,
 				};
 			}
 		}, 5000);
@@ -1107,6 +1108,7 @@ class Player extends Actor {
 			this.life = this.lastPast.life;
 			this.vx = this.lastPast.vx;
 			this.vy = this.lastPast.vy;
+			this.bomb = this.lastPast.bomb;
 			this.dead = false;
 		}, 3000);
 	}
@@ -1347,6 +1349,24 @@ function actorToObj(actor) {
 		}
 	} else if (actor instanceof Pipe) {
 		obj = {type: 'pipe', rect: actor.rect};
+	} else if (actor instanceof Crate) {
+		obj = {type: 'crate', rect: actor.rect};
+	} else if (actor instanceof Player) {
+		obj = {type: 'gopher', rect: actor.rect};
+	} else if (actor instanceof MushroomMan) {
+		obj = {type: 'mushroom-man', rect: actor.rect};
+	} else if (actor instanceof Ziggy) {
+		obj = {type: 'ziggy', rect: actor.rect};
+	} else if (actor instanceof Heart) {
+		obj = {type: 'heart', rect: actor.rect};
+	} else if (actor instanceof Coin) {
+		obj = {type: 'coin', rect: actor.rect};
+	} else if (actor instanceof Plant) {
+		obj = {type: 'plant', rect: actor.rect};
+	} else if (actor instanceof Bomb) {
+		obj = {type: 'bomb', rect: actor.rect};
+	} else if (actor instanceof Ferris) {
+		obj = {type: 'ferris', rect: actor.rect};
 	}
 	return obj;
 }
@@ -1400,6 +1420,8 @@ function loadActorObj(obj, grid, images) {
 			images);
 		grid.addActor(crate);
 	} else if (obj.type == 'gopher') {
+		// Since this is new level assume default values for everything
+		// On next level the load code will change life and coins
 		const player = new Player(
 			new Rect(
 				new Point(obj.rect.topLeft.x, obj.rect.topLeft.y), 
@@ -1417,55 +1439,61 @@ function loadActorObj(obj, grid, images) {
 			grid,
 			images);
 		grid.addActor(mm);
-		} else if (palette.placing == 'ziggy') {
-			const z = new Ziggy(
-				new Rect(gp,
-					images['ziggy-left'].width,
-					images['ziggy-left'].height),
-				grid,
-				images);
-			grid.addActor(z);
-		} else if (palette.placing == 'heart') {
-			const h = new Heart(
-				new Rect(gp,
-					images['heart'].width,
-					images['heart'].height),
-				grid,
-				images);
-			grid.addActor(h, true);
-		} else if (palette.placing == 'coin') {
-			const c = new Coin(
-				new Rect(gp,
-					images['coin'].width,
-					images['coin'].height),
-				grid,
-				images);
-			grid.addActor(c, true);
-		} else if (palette.placing == 'plant') {
-			const p = new Plant(
-				new Rect(gp,
-					images['plant'].width,
-					images['plant'].height),
-				grid,
-				images);
-			grid.addActor(p);
-		} else if (palette.placing == 'bomb') {
-			const b = new Bomb(
-				new Rect(gp,
-					images['bomb'].width,
-					images['bomb'].height),
-				grid,
-				images);
-			grid.addActor(b, true);
-		} else if (palette.placing == 'ferris') {
-			const f = new Ferris(
-				new Rect(gp,
-					images['ferris'].width,
-					images['ferris'].height),
-				grid,
-				images);
-			grid.addActor(f);
-		}
+	} else if (obj.type == 'ziggy') {
+		const z = new Ziggy(
+			new Rect(
+				new Point(obj.rect.topLeft.x, obj.rect.topLeft.y), 
+				obj.rect.width,
+				obj.rect.height),
+			grid,
+			images);
+		grid.addActor(z);
+	} else if (obj.type == 'heart') {
+		const h = new Heart(
+			new Rect(
+				new Point(obj.rect.topLeft.x, obj.rect.topLeft.y), 
+				obj.rect.width,
+				obj.rect.height),
+			grid,
+			images);
+		grid.addActor(h, true);
+	} else if (obj.type == 'coin') {
+		const c = new Coin(
+			new Rect(
+				new Point(obj.rect.topLeft.x, obj.rect.topLeft.y), 
+				obj.rect.width,
+				obj.rect.height),
+			grid,
+			images);
+		grid.addActor(c, true);
+	} else if (obj.type == 'plant') {
+		const p = new Plant(
+			new Rect(
+				new Point(obj.rect.topLeft.x, obj.rect.topLeft.y), 
+				obj.rect.width,
+				obj.rect.height),
+			grid,
+			images);
+		grid.addActor(p);
+	} else if (obj.type == 'bomb') {
+		const b = new Bomb(
+			new Rect(
+				new Point(obj.rect.topLeft.x, obj.rect.topLeft.y), 
+				obj.rect.width,
+				obj.rect.height),
+			grid,
+			images);
+		grid.addActor(b, true);
+	} else if (obj.type == 'ferris') {
+		const f = new Ferris(
+			new Rect(
+				new Point(obj.rect.topLeft.x, obj.rect.topLeft.y), 
+				obj.rect.width,
+				obj.rect.height),
+			grid,
+			images);
+		grid.addActor(f);
+	}
 }
 
 class Minimap {
@@ -1749,6 +1777,12 @@ class Grid {
 		obj.terrain.forEach(t => {
 			loadActorObj(t, this, this.images);
 		});
+		obj.actors.forEach(a => {
+			loadActorObj(a, this, this.images);
+		});
+		obj.powerups.forEach(p => {
+			loadActorObj(p, this, this.images);
+		});
 	}
 
 	// Not used
@@ -1802,11 +1836,19 @@ class Grid {
 	}
 
 	toJson() {
-		const obj = {name: this.name, next: this.next, terrain: []};
+		const obj = {name: this.name, next: this.next, terrain: [], actors: [], powerups: []};
 		for (const locStr in this.terrain) {
 			const tj = actorToObj(this.terrain[locStr]);
 			obj.terrain.push(tj);
 		}
+		this.actors.forEach(a => {
+			const aj = actorToObj(a);
+			obj.actors.push(aj);
+		});
+		this.powerups.forEach(p => {
+			const pj = actorToObj(p);
+			obj.powerups.push(pj);
+		});
 		return JSON.stringify(obj);
 	}
 }
@@ -2310,6 +2352,9 @@ class SaveLevelOverlay {
 	}
 
 	click(p) {
+		if (!this.visible) {
+			return false;
+		}
 		const c0 = this.nameField.click(p);
 		const c1 = this.passField.click(p);
 		const c2 = this.levelSpinner ? this.levelSpinner.click(p) : false;
@@ -2335,6 +2380,9 @@ class SaveLevelOverlay {
 	}
 
 	keydown(e) {
+		if (!this.visible) {
+			return false;
+		}
 		const k0 = this.nameField.keydown(e);
 		const k1 = this.passField.keydown(e);
 		return k0 || k1;
