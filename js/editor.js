@@ -2705,7 +2705,7 @@ class GameOverlay {
 			- this.startButton.rect.width/2;
 		this.startButton.label.rect.topLeft.x = this.startButton.rect.topLeft.x + BUTTON_PAD;
 		this.restartButton = new Button(new Point(20, this.musicOn.rect.topLeft.y 
-			+ this.musicOn.rect.height + BUTTON_PAD),
+			+ this.musicOn.rect.height + 20),
 			'Restart Level',
 			BUTTON_SIZE,
 			BUTTON_BG,
@@ -2720,7 +2720,7 @@ class GameOverlay {
 				}
 			});
 		this.controlsButton = new Button(new Point(20, this.restartButton.rect.topLeft.y
-			+ this.restartButton.rect.height + BUTTON_PAD),
+			+ this.restartButton.rect.height + 20),
 			'Controls',
 			BUTTON_SIZE,
 			BUTTON_BG,
