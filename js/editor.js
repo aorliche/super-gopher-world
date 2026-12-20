@@ -1,9 +1,11 @@
 import {$, $$, Point, Rect} from './util.js';
+import {Sounds} from './sounds.js';
 
 // Debug
 let actorId = 0;
 let begin = false;
 
+const FRAME_TIME = 30;		// Frame time in ms
 const G = 1.5;				// Acceleration due to gravity
 const FAR_AWAY = 1000;		// Tick optimization, how far away from edge of the screen to stop update
 const N_CLOUDS_START = 10;	// How many clouds we start with
@@ -529,6 +531,7 @@ class Pipe extends Actor {
 				break;
 			}
 		}
+		this.grid.sounds.play('level-up');
 	}
 
 	draw(ctx) {
@@ -565,6 +568,17 @@ class Pipe extends Actor {
 				this.grid.player.rect.topLeft.x -= PIPE_DX;
 			}
 		}
+		if (this.activated && this.timer == PIPE_TO) {
+			if (this.grid.musicPlaying) {
+				this.grid.curThemeIdx = (this.grid.curThemeIdx+1) % this.grid.themes.length;
+				this.grid.sounds.playMusic(this.grid.themes[this.grid.curThemeIdx]);
+			}
+			if (this.grid.next) {
+				this.grid.loadLevel(this.grid.next);
+			} else if (this.grid.name) {
+				this.grid.loadLevel(this.grid.name);
+			}
+		}
 	}
 }
 
@@ -589,6 +603,13 @@ class Crate extends Actor {
 		this.rect.topLeft.x += dx;
 		const colliders = this.grid.getColliders(this);
 		colliders.forEach(c => walkBack(this, c, sav.clone()));
+		if (!this.playingPush) {
+			this.grid.sounds.play('crate-push');
+			this.playingPush = true;
+			setTimeout(() => {
+				this.playingPush = false;
+			}, 1000);
+		}
 	}
 
 	tick() {
@@ -635,6 +656,7 @@ class Heart extends Powerup {
 
 	explode() {
 		this.exploding = true;
+		this.grid.sounds.play('health');
 	}
 	
 	tick() {
@@ -661,6 +683,7 @@ class Coin extends Powerup {
 
 	collect() {
 		this.launching = true;
+		this.grid.sounds.play('coin');
 	}
 	
 	draw(ctx) {
@@ -722,6 +745,7 @@ class Bomb extends Powerup {
 		const cy = this.rect.topLeft.y + this.rect.height/2;
 		const exp = new Explosion(new Rect(new Point(cx, cy), 1, 1), this.grid, this.images);
 		this.grid.powerups.push(exp);
+		this.grid.sounds.play('explosion');
 	}
 
 	tick() {
@@ -915,7 +939,7 @@ class Ferris extends Actor {
 			this.rect.topLeft.x -= this.dx;
 			this.dx = -this.dx;
 			colliders.forEach(c => {
-				if (c instanceof Player && this.up) {
+				if (c instanceof Player) {
 					c.takeDamage();
 				}
 			});
@@ -931,6 +955,9 @@ class Ferris extends Actor {
 			walkBack(this, c, sav.clone());
 			if (c instanceof Lava) {
 				this.die();
+			}
+			if (c instanceof Player) {
+				c.takeDamage();
 			}
 		});
 	}
@@ -974,6 +1001,7 @@ class MushroomMan extends Actor {
 			imgDown.width,
 			imgDown.height
 		);
+		this.grid.sounds.play('boing');
 	}
 
 	unboop() {
@@ -1087,7 +1115,8 @@ class Player extends Actor {
 		this.lastPast = {rect: this.rect.clone(), life: this.life, vx: 0, vy: 0, bomb: false};
 		this.lastCur = {rect: this.rect.clone(), life: this.life, vx: 0, vy: 0, bomb: false};
 		this.intId = setInterval(() => {
-			if (this.life > 0 && this.onSurface) {
+			const colliders = this.grid.getColliders(this);
+			if (this.life > 0 && this.onSurface && colliders.length == 0) {
 				this.lastPast = this.lastCur;
 				this.lastCur = {
 					rect: this.rect.clone(),
@@ -1122,6 +1151,7 @@ class Player extends Actor {
 		if (this.life == 0) {
 			this.die();
 		}
+		this.grid.sounds.play('ouch');
 	}
 
 	draw(ctx) {
@@ -1172,7 +1202,8 @@ class Player extends Actor {
 			}
 		});
 		// Pull crates
-		if (this.keys[' '] && dx != 0) {
+		// Add colliders check to stop from getting stuck in crate
+		if (this.keys[' '] && dx != 0 && colliders.length == 0) {
 			this.rect.topLeft.x -= 2*dx;
 			const col2 = this.grid.getColliders(this);
 			// Don't get in the way of the crate
@@ -1264,7 +1295,7 @@ class Player extends Actor {
 					this.takeDamage();
 				}
 			}
-			if (c instanceof Ziggy || c instanceof Plant) {
+			if (c instanceof Ziggy || c instanceof Plant || c instanceof Ferris) {
 				this.takeDamage();
 			}
 			if (c instanceof Lava) {
@@ -1282,7 +1313,7 @@ class Player extends Actor {
 			if (c instanceof Lava) {
 				this.die();
 			}
-			if (c instanceof Plant) {
+			if (c instanceof Plant || c instanceof Ferris) {
 				this.takeDamage();
 			}
 			// Only allow activation from the bottom
@@ -1292,6 +1323,10 @@ class Player extends Actor {
 		});
 		// Consider collisions with powerups
 		for (let i=0; i<this.grid.powerups.length; i++) {
+			// Don't collect stuff if we're dead
+			if (this.dead) {
+				break;
+			}
 			const pu = this.grid.powerups[i];
 			if (overlaps(this, pu)) {
 				if (pu instanceof Heart && !pu.exploding && this.life < MAX_LIFE) {
@@ -1326,7 +1361,7 @@ class Player extends Actor {
 	}
 }
 
-// Stringify in grid toJson method
+// Stringify in save callback method
 function actorToObj(actor) {
 	let obj = {};
 	if (actor instanceof StoneFloor) {
@@ -1579,6 +1614,26 @@ class Grid {
 			this.addCloud();
 		}
 		this.editing = editing ?? true;
+		// Sounds
+		this.sounds = new Sounds();
+		this.sounds.loadMusic('Overworld', './sounds/01-Overworld-theme.mp3');
+		this.sounds.loadMusic('Level2', './sounds/02-Level-2.mp3');
+		this.sounds.loadMusic('Cloud', './sounds/03-Cloud-theme.mp3');
+		this.sounds.loadMusic('Underworld', './sounds/04-Underworld-theme.mp3');
+		this.themes = ['Overworld', 'Level2', 'Cloud', 'Underworld'];
+		this.curThemeIdx = 0;
+		this.musicPlaying = false;
+		this.sounds.load('coin', './sounds/effects/coin.flac');
+		this.sounds.load('crate-push', './sounds/effects/crate-push.wav');
+		this.sounds.load('boing', './sounds/effects/boing.wav');
+		this.sounds.load('explosion', './sounds/effects/explosion.wav');
+		this.sounds.load('level-up', './sounds/effects/level-up.mp3');
+		this.sounds.load('ouch', './sounds/effects/ouch.mp3');
+		this.sounds.load('health', './sounds/effects/health.wav');
+		// For restarting level
+		this.savCoins = 0;
+		this.savLife = 3;
+		this.savBomb = false;
 	}
 
 	addCloud(offscreen) {
@@ -1766,23 +1821,51 @@ class Grid {
 		}
 	}
 
-	loadJson(json) {
-		const obj = JSON.parse(json);
-		this.name = obj.name;
-		this.next = obj.next;
+	// json is an object, not a string
+	loadJson(json, restart) {
+		const oldPlayer = this.player;
+		this.name = json.name;
+		this.next = json.next;
 		this.terrain = {};
 		this.actors = [];
 		this.powerups = [];
 		this.player = null;
-		obj.terrain.forEach(t => {
+		json.terrain.forEach(t => {
 			loadActorObj(t, this, this.images);
 		});
-		obj.actors.forEach(a => {
+		json.actors.forEach(a => {
 			loadActorObj(a, this, this.images);
 		});
-		obj.powerups.forEach(p => {
+		json.powerups.forEach(p => {
 			loadActorObj(p, this, this.images);
 		});
+		if (restart && this.player) {
+			this.player.coins = this.savCoins;
+			this.player.life = this.savLife;
+			this.player.bomb = this.savBomb;
+		} else if (oldPlayer && this.player) {
+			this.player.coins = oldPlayer.coins;
+			this.player.life = oldPlayer.life;
+			this.player.bomb = oldPlayer.bomb;
+		}
+		if (this.player) {
+			this.savCoins = this.player.coins;
+			this.savLife = this.player.life;
+			this.savBomb = this.player.bomb;
+		}
+	}
+
+	loadLevel(name, restart) {
+		fetch('load.php?name=' + encodeURIComponent(name))
+		.then(resp => resp.json())
+		.then(json => {
+			if (json['err']) {
+				alert(json['err']);
+				return;
+			}
+			this.loadJson(json, restart);
+		})
+		.catch(err => alert('Failed to fetch level ' + name + ' ' + err));
 	}
 
 	// Not used
@@ -1833,9 +1916,16 @@ class Grid {
 		if (this.clouds.length < N_CLOUDS) {
 			this.addCloud(true);
 		}
+		// Follow player unless editing or dead
+		if (!this.editing && this.player && !this.player.dead) {
+			const cx = this.player.rect.topLeft.x + this.player.rect.width/2;
+			const cy = this.player.rect.topLeft.y + this.player.rect.height/2;
+			this.topLeft.x = cx - this.canvas.width/2;
+			this.topLeft.y = cy - this.canvas.height/2;
+		}
 	}
 
-	toJson() {
+	toJsonObj() {
 		const obj = {name: this.name, next: this.next, terrain: [], actors: [], powerups: []};
 		for (const locStr in this.terrain) {
 			const tj = actorToObj(this.terrain[locStr]);
@@ -1849,7 +1939,7 @@ class Grid {
 			const pj = actorToObj(p);
 			obj.powerups.push(pj);
 		});
-		return JSON.stringify(obj);
+		return obj;
 	}
 }
 
@@ -2238,13 +2328,27 @@ class LevelSpinner {
 			this.delRect.height);
 	}
 
-	// TODO
 	loadLevels() {
-		this.levels = ['lvl1', 'lvl2', 'lvl3', 'lvl4', 'lvl5'];
-		this.populateList();
-		if (this.levels.length > 0) {
-			this.main.text = this.levels[0];
-		}
+		this.levels = [];
+		this.startIdx = 0;
+		fetch('levels.php')
+		.then(resp => resp.json())
+		.then(json => {
+			if (json['err']) {
+				alert(json['err']);
+				return;
+			}
+			this.levels = json;
+			this.levels.sort();
+			this.populateList();
+			if (this.levels.length > 0) {
+				this.main.text = this.levels[0];
+			} else {
+				this.main.text = '';
+			}
+		})
+		.catch(err => alert('Fetch to levels.php failed'));
+
 	}
 
 	mousemove(p) {
@@ -2262,8 +2366,12 @@ class LevelSpinner {
 	}
 
 	populateList() {
-		for (let i=0; i<this.list.length && i<this.levels.length; i++) {
-			this.list[i].text = this.levels[this.startIdx + i];
+		for (let i=0; i<this.list.length; i++) {
+			if (this.startIdx + i < this.levels.length) {
+				this.list[i].text = this.levels[this.startIdx + i];
+			} else {
+				this.list[i].text = '';
+			}
 		}
 	}
 	
@@ -2313,10 +2421,38 @@ class SaveLevelOverlay {
 			BUTTON_SIZE,
 			BUTTON_BG,
 			() => {
+				if (this.nameField.text == '') {
+					alert('Level name must not be empty');
+					return;
+				}
+				if (this.passField.text == '') {
+					alert('Password must not be empty');
+					return;
+				}
 				this.grid.name = this.nameField.text;
 				this.grid.next = this.levelSpinner.main.text;
-				const json = this.grid.toJson();
-				this.grid.loadJson(json, this.editor.palette.images);
+				const json = this.grid.toJsonObj();
+				const obj = {level: json, password: this.passField.text};
+				fetch('save.php', {
+					method: 'POST',
+					headers: {
+						'Content-Type': 'application/json',
+						'Accept': 'application/json',
+					},
+					body: JSON.stringify(obj),
+				})
+				.then(resp => resp.json())
+				.then(json => {
+					if (json == 'success') {
+						alert('success');
+						// Kind of bad but whatever
+						this.levelSpinner.loadLevels();
+						this.editor.loadOverlay.levelSpinner.loadLevels();
+					} else {
+						alert(json['err']);
+					}
+				})
+				.catch(err => alert('Fetch to save.php failed'));
 			});
 		this.saveButton.rect.topLeft.x = cx - this.saveButton.rect.width - 10;
 		this.saveButton.label.rect.topLeft.x = this.saveButton.rect.topLeft.x + BUTTON_PAD;
@@ -2330,6 +2466,28 @@ class SaveLevelOverlay {
 			});
 		this.cancelButton.rect.topLeft.x = cx - this.cancelButton.rect.width - 10;
 		this.cancelButton.label.rect.topLeft.x = this.cancelButton.rect.topLeft.x + BUTTON_PAD;
+		this.delButton = new Button(
+			new Point(0, this.cancelButton.rect.topLeft.y + this.cancelButton.rect.height + 15),
+			'Delete',
+			BUTTON_SIZE,
+			BUTTON_BG,
+			() => {
+				const name = encodeURIComponent(this.nameField.text);
+				const pass = encodeURIComponent(this.passField.text);
+				fetch(`delete.php?name=${name}&password=${pass}`)
+				.then(resp => resp.json())
+				.then(json => {
+					if (json['err']) {
+						alert(json['err']);
+						return;
+					}
+					this.levelSpinner.loadLevels();
+					this.editor.loadOverlay.levelSpinner.loadLevels();
+				})
+				.catch(err => alert('Failed delete: ' + err));
+			});
+		this.delButton.rect.topLeft.x = cx - this.delButton.rect.width-10;
+		this.delButton.label.rect.topLeft.x = this.delButton.rect.topLeft.x + BUTTON_PAD;
 		
 		this.nameField = new TextField(new Rect(new Point(
 			cx + 10, this.nameLabel.rect.topLeft.y-13),
@@ -2360,7 +2518,8 @@ class SaveLevelOverlay {
 		const c2 = this.levelSpinner ? this.levelSpinner.click(p) : false;
 		const c3 = this.cancelButton.click(p);
 		const c4 = this.saveButton.click(p);
-		return c0 || c1 || c2 || c3 || c4;
+		const c5 = this.delButton.click(p);
+		return c0 || c1 || c2 || c3 || c4 || c5;
 	}
 
 	draw(ctx) {
@@ -2372,6 +2531,7 @@ class SaveLevelOverlay {
 		this.nextLabel.draw(ctx);
 		this.saveButton.draw(ctx);
 		this.cancelButton.draw(ctx);
+		this.delButton.draw(ctx);
 		this.nameField.draw(ctx);
 		this.passField.draw(ctx);
 		if (this.levelSpinner) {
@@ -2391,6 +2551,7 @@ class SaveLevelOverlay {
 	mousemove(p) {
 		this.saveButton.mousemove(p);
 		this.cancelButton.mousemove(p);
+		this.delButton.mousemove(p);
 		this.nameField.mousemove(p);
 		this.passField.mousemove(p);
 		if (this.levelSpinner) {
@@ -2401,6 +2562,7 @@ class SaveLevelOverlay {
 	mouseout() {
 		this.saveButton.mouseout();
 		this.cancelButton.mouseout();
+		this.delButton.mouseout();
 		this.nameField.mouseout();
 		this.passField.mouseout();
 		if (this.levelSpinner) {
@@ -2424,7 +2586,12 @@ class LoadLevelOverlay {
 			new Point(0, this.levelLabel.rect.topLeft.y + this.levelLabel.rect.height + 35),
 			'Load',
 			BUTTON_SIZE,
-			BUTTON_BG);
+			BUTTON_BG,
+			() => {
+				if (this.levelSpinner.main.text) {
+					this.grid.loadLevel(this.levelSpinner.main.text);
+				}
+			});
 		this.loadButton.rect.topLeft.x = cx - this.loadButton.rect.width - 10;
 		this.loadButton.label.rect.topLeft.x = this.loadButton.rect.topLeft.x + BUTTON_PAD;
 		this.cancelButton = new Button(
@@ -2490,51 +2657,196 @@ class LoadLevelOverlay {
 	}
 }
 
+class GameOverlay {
+	constructor(editor) {
+		this.editor = editor;
+		this.grid = editor.grid;
+		this.musicOff = new Button(new Point(20, 20),
+			'Music Off',
+			BUTTON_SIZE,
+			BUTTON_BG,
+			() => {
+				this.grid.musicPlaying = false;
+				this.grid.sounds.stopMusic(this.grid.themes[this.grid.curThemeIdx]);
+			});
+		this.musicOn = new Button(new Point(20, 40+this.musicOff.rect.height),
+			'Music On',
+			BUTTON_SIZE,
+			BUTTON_BG,
+			() => {
+				this.grid.musicPlaying = true;
+				this.grid.sounds.playMusic(this.grid.themes[this.grid.curThemeIdx]);
+			});
+		this.switchMusic = new Button(new Point(40+this.musicOff.rect.width, 20),
+			'Switch Music',
+			BUTTON_SIZE,
+			BUTTON_BG,
+			() => {
+				this.grid.musicPlaying = true;
+				this.grid.curThemeIdx = (this.grid.curThemeIdx+1)%this.grid.themes.length;
+				this.grid.sounds.playMusic(this.grid.themes[this.grid.curThemeIdx]);
+			});
+		this.started = false;
+		this.startButton = new Button(new Point(0, this.grid.canvas.height/2-20),
+			'Start Game',
+			64,
+			BUTTON_BG,
+			() => {
+				this.grid.musicPlaying = true;
+				this.started = true;
+				this.grid.sounds.playMusic(this.grid.themes[this.grid.curThemeIdx]);
+				// Duplicated from below but oh well
+				const p = this.editor.loadOverlay.loadButton.rect.topLeft.clone();
+				p.x += 1;
+				p.y += 1;
+				this.editor.loadOverlay.loadButton.click(p);
+			});
+		this.startButton.rect.topLeft.x = this.grid.canvas.width/2
+			- this.startButton.rect.width/2;
+		this.startButton.label.rect.topLeft.x = this.startButton.rect.topLeft.x + BUTTON_PAD;
+		this.restartButton = new Button(new Point(20, this.musicOn.rect.topLeft.y 
+			+ this.musicOn.rect.height + BUTTON_PAD),
+			'Restart Level',
+			BUTTON_SIZE,
+			BUTTON_BG,
+			() => {
+				if (this.grid.name) {
+					this.grid.loadLevel(this.grid.name, true);
+				} else {
+					const p = this.editor.loadOverlay.loadButton.rect.topLeft.clone();
+					p.x += 1;
+					p.y += 1;
+					this.editor.loadOverlay.loadButton.click(p);
+				}
+			});
+		this.controlsButton = new Button(new Point(20, this.restartButton.rect.topLeft.y
+			+ this.restartButton.rect.height + BUTTON_PAD),
+			'Controls',
+			BUTTON_SIZE,
+			BUTTON_BG,
+			() => {
+				this.controlsVisible = !this.controlsVisible;
+			});
+		const cx = this.grid.canvas.width/2;
+		this.controlsLabel1 = new Label(new Point(0,160),
+			'WASD To Move',
+			TEXT_SIZE,
+			TEXT_FG);
+		this.controlsLabel1.rect.topLeft.x = cx - this.controlsLabel1.rect.width/2 - 10;
+		this.controlsLabel2 = new Label(new Point(0,240),
+			'Hold Space While Moving',
+			TEXT_SIZE,
+			TEXT_FG);
+		this.controlsLabel2.rect.topLeft.x = cx - this.controlsLabel2.rect.width/2 - 10;
+		this.controlsLabel3 = new Label(new Point(0,290),
+			'To Pull Crate',
+			TEXT_SIZE,
+			TEXT_FG);
+		this.controlsLabel3.rect.topLeft.x = cx - this.controlsLabel3.rect.width/2 - 10;
+		this.controlsLabel4 = new Label(new Point(0,370),
+			'Press E To Throw Bomb',
+			TEXT_SIZE,
+			TEXT_FG);
+		this.controlsLabel4.rect.topLeft.x = cx - this.controlsLabel4.rect.width/2 - 10;
+	}
+
+	click(p) {
+		const c0 = this.started ? this.musicOff.click(p) : false;
+		const c1 = this.started ? this.switchMusic.click(p) : false;
+		const c2 = this.started ? false : this.startButton.click(p);
+		const c3 = this.started ? this.musicOn.click(p) : false;
+		const c4 = this.started ? this.restartButton.click(p) : false;
+		const c5 = this.started ? this.controlsButton.click(p) : false;
+		return c0 || c1 || c2 || c3 || c4 || c5;
+	}
+
+	draw(ctx) {
+		if (this.started) {
+			this.musicOff.draw(ctx);
+			this.musicOn.draw(ctx);
+			this.switchMusic.draw(ctx);
+			this.restartButton.draw(ctx);
+			this.controlsButton.draw(ctx);
+			if (this.controlsVisible) {
+				this.controlsLabel1.draw(ctx);
+				this.controlsLabel2.draw(ctx);
+				this.controlsLabel3.draw(ctx);
+				this.controlsLabel4.draw(ctx);
+			}
+		} else {
+			this.startButton.draw(ctx);
+		}
+	}
+
+	mousemove(p) {
+		this.musicOn.mousemove(p);
+		this.musicOff.mousemove(p);
+		this.switchMusic.mousemove(p);
+		this.startButton.mousemove(p);
+		this.restartButton.mousemove(p);
+		this.controlsButton.mousemove(p);
+	}
+
+	mouseout() {
+		this.musicOn.mouseout();
+		this.musicOff.mouseout();
+		this.switchMusic.mouseout();
+		this.startButton.mouseout();
+		this.restartButton.mouseout();
+		this.controlsButton.mouseout();
+	}
+}
+
 class EditorOverlay {
 	constructor(grid, images) {
 		this.grid = grid;
 		this.minimap = new Minimap(grid);
 		const bh = grid.canvas.height - BUTTON_SIZE - 2*BUTTON_PAD - 10;
-		this.save = new Button(new Point(20, bh), 
-			'Save Level', 
-			BUTTON_SIZE, 
-			BUTTON_BG, 
-			() => {
-				this.saveOverlay.visible = true;
-				this.levelOverlay.visible = false;
-			});
-		this.load = new Button(new Point(40+this.save.rect.width, bh),
+		this.load = new Button(new Point(20, bh),
 			'Load Level',
 			BUTTON_SIZE,
 			BUTTON_BG,
 			() => {
 				this.saveOverlay.visible = false;
-				this.levelOverlay.visible = true;
+				this.loadOverlay.visible = true;
+			});
+		this.save = new Button(new Point(40 + this.load.rect.width, bh), 
+			'Save Level', 
+			BUTTON_SIZE, 
+			BUTTON_BG, 
+			() => {
+				this.saveOverlay.visible = true;
+				this.loadOverlay.visible = false;
 			});
 		// Initialize palette only after we've loaded images
 		this.palette = null;
 		this.saveOverlay = new SaveLevelOverlay(this);
-		this.levelOverlay = new LoadLevelOverlay(this);
+		this.loadOverlay = new LoadLevelOverlay(this);
+		this.gameOverlay = new GameOverlay(this);
 	}
 
 	click(p) {
-		const c0 = this.save.click(p);
+		const c0 = this.grid.editing ? this.save.click(p) : false;
 		const c1 = this.load.click(p);
-		const c2 = this.palette ? this.palette.click(p) : false;
+		const c2 = (this.palette && this.grid.editing) ? this.palette.click(p) : false;
 		const c3 = this.saveOverlay.click(p);
-		const c4 = this.levelOverlay.click(p);
-		return c0 || c1 || c2 || c3 || c4;
+		const c4 = this.loadOverlay.click(p);
+		const c5 = this.gameOverlay.click(p);
+		return c0 || c1 || c2 || c3 || c4 || c5;
 	}
 
 	draw(ctx) {
-		this.minimap.draw(ctx);
-		this.save.draw(ctx);
+		this.gameOverlay.draw(ctx);
+		if (this.grid.editing) {
+			this.minimap.draw(ctx);
+			this.save.draw(ctx);
+		}
 		this.load.draw(ctx);
-		if (this.palette) {
+		if (this.palette && this.grid.editing) {
 			this.palette.draw(ctx);
 		}
 		this.saveOverlay.draw(ctx);
-		this.levelOverlay.draw(ctx);
+		this.loadOverlay.draw(ctx);
 	}
 
 	keydown(e) {
@@ -2549,7 +2861,8 @@ class EditorOverlay {
 			this.palette.mousemove(p);
 		}
 		this.saveOverlay.mousemove(p);
-		this.levelOverlay.mousemove(p);
+		this.loadOverlay.mousemove(p);
+		this.gameOverlay.mousemove(p);
 	}
 
 	mouseout() {
@@ -2559,14 +2872,16 @@ class EditorOverlay {
 			this.palette.mouseout();
 		}
 		this.saveOverlay.mouseout();
-		this.levelOverlay.mouseout();
+		this.loadOverlay.mouseout();
+		this.gameOverlay.mouseout();
 	}
 }
 
 window.addEventListener('load', e => {
+	const params = new URLSearchParams(window.location.search);
 	const canvas = $('#editor-canvas');
 	const images = {};
-	const grid = new Grid(canvas, images, true);
+	const grid = new Grid(canvas, images, params.has("editing"));
 	const hud = new HUD(grid, images);
 	const overlay = new EditorOverlay(grid);
 
@@ -2804,7 +3119,7 @@ window.addEventListener('load', e => {
 
 	canvas.addEventListener('mousemove', e => {
 		const p = new Point(e.offsetX, e.offsetY);
-		if (e.buttons === 1) {
+		if (e.buttons === 1 && grid.editing) {
 			tryDelete(p);
 			tryPlaceTerrain(p);
 			tryPlaceActor(p);
@@ -2822,9 +3137,11 @@ window.addEventListener('load', e => {
 		if (overlay.click(p)) {
 			return;
 		}
-		tryDelete(p);
-		tryPlaceTerrain(p);
-		tryPlaceActor(p);
+		if (grid.editing) {
+			tryDelete(p);
+			tryPlaceTerrain(p);
+			tryPlaceActor(p);
+		}
 	});
 
 	function repaint() {
@@ -2837,7 +3154,6 @@ window.addEventListener('load', e => {
 
 	// Animation
 	let lastts;
-	const FRAME_TIME = 30;
 
 	function animate(t) {
 		if (lastts === undefined) {
