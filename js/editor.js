@@ -1133,7 +1133,7 @@ class Player extends Actor {
 		super.die();
 		this.life = 0;
 		setTimeout(() => {
-			this.rect = this.lastPast.rect;
+			this.rect = this.lastPast.rect.clone();
 			this.life = this.lastPast.life;
 			this.vx = this.lastPast.vx;
 			this.vy = this.lastPast.vy;
@@ -2625,7 +2625,7 @@ class LoadLevelOverlay {
 		const c0 = this.levelSpinner ? this.levelSpinner.click(p) : false;
 		const c1 = this.loadButton.click(p);
 		const c2 = this.cancelButton.click(p);
-		return c0 || c1;
+		return c0 || c1 || c2;
 	}
 
 	draw(ctx) {
