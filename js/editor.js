@@ -2979,7 +2979,7 @@ window.addEventListener('load', e => {
 			const gp = grid.getGridPoint(p);
 			const sp = grid.getSnapToGrid(gp);
 			const itemLocStr = locStr(grid.getLoc(sp));
-			delete grid.terrain[locStr];
+			delete grid.terrain[itemLocStr];
 			/*for (const locStr in grid.terrain) {
 				if (itemLocStr == locStr) {
 					delete grid.terrain[locStr];
