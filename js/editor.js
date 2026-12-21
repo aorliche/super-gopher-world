@@ -2699,11 +2699,7 @@ class GameOverlay {
 				this.grid.musicPlaying = true;
 				this.started = true;
 				this.grid.sounds.playMusic(this.grid.themes[this.grid.curThemeIdx]);
-				// Duplicated from below but oh well
-				const p = this.editor.loadOverlay.loadButton.rect.topLeft.clone();
-				p.x += 1;
-				p.y += 1;
-				this.editor.loadOverlay.loadButton.click(p);
+				this.grid.loadLevel('Gopher1');
 			});
 		this.startButton.rect.topLeft.x = this.grid.canvas.width/2
 			- this.startButton.rect.width/2;
@@ -2717,10 +2713,7 @@ class GameOverlay {
 				if (this.grid.name) {
 					this.grid.loadLevel(this.grid.name, true);
 				} else {
-					const p = this.editor.loadOverlay.loadButton.rect.topLeft.clone();
-					p.x += 1;
-					p.y += 1;
-					this.editor.loadOverlay.loadButton.click(p);
+					this.grid.loadLevel('Gopher1');
 				}
 			});
 		this.controlsButton = new Button(new Point(20, this.restartButton.rect.topLeft.y
