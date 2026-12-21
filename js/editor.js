@@ -2878,7 +2878,7 @@ class EditorOverlay {
 	mouseout() {
 		this.save.mouseout();
 		this.load.mouseout();
-		this.newButton.mousemove();
+		this.newButton.mouseout();
 		if (this.palette) {
 			this.palette.mouseout();
 		}
