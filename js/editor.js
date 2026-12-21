@@ -1059,7 +1059,7 @@ class MushroomMan extends Actor {
 			this.rect.topLeft.x -= this.dxp;
 			this.dx = -this.dx;
 			colliders.forEach(c => {
-				if (c instanceof Player && this.up) {
+				if (c instanceof Player && this.up && !this.dead) {
 					c.takeDamage();
 				}
 			});
@@ -1291,12 +1291,14 @@ class Player extends Actor {
 			if (c instanceof MushroomMan) {
 				if (!c.up) {
 					c.push(this.vx);
-				} else {
+				} else if (!c.dead) {
 					this.takeDamage();
 				}
 			}
 			if (c instanceof Ziggy || c instanceof Plant || c instanceof Ferris) {
-				this.takeDamage();
+				if (!c.dead) {
+					this.takeDamage();
+				}
 			}
 			if (c instanceof Lava) {
 				this.die();
@@ -1314,7 +1316,9 @@ class Player extends Actor {
 				this.die();
 			}
 			if (c instanceof Plant || c instanceof Ferris) {
-				this.takeDamage();
+				if (!c.dead) {
+					this.takeDamage();
+				}
 			}
 			// Only allow activation from the bottom
 			if (c instanceof QuestionBox && this.rect.topLeft.y > (c.rect.topLeft.y + c.rect.height)) {
@@ -2761,7 +2765,7 @@ class GameOverlay {
 	}
 
 	draw(ctx) {
-		if (this.started) {
+		if (this.started || this.grid.editing) {
 			this.musicOff.draw(ctx);
 			this.musicOn.draw(ctx);
 			this.switchMusic.draw(ctx);
@@ -2818,6 +2822,15 @@ class EditorOverlay {
 				this.saveOverlay.visible = true;
 				this.loadOverlay.visible = false;
 			});
+		this.newButton = new Button(new Point(60 
+			+ this.load.rect.width + this.save.rect.width, bh),
+			'New Level',
+			BUTTON_SIZE,
+			BUTTON_BG,
+			() => {
+				const json = {terrain: [], actors: [], powerups: []};
+				this.grid.loadJson(json, true);
+			});
 		// Initialize palette only after we've loaded images
 		this.palette = null;
 		this.saveOverlay = new SaveLevelOverlay(this);
@@ -2831,15 +2844,18 @@ class EditorOverlay {
 		const c2 = (this.palette && this.grid.editing) ? this.palette.click(p) : false;
 		const c3 = this.saveOverlay.click(p);
 		const c4 = this.loadOverlay.click(p);
-		const c5 = this.gameOverlay.click(p);
-		return c0 || c1 || c2 || c3 || c4 || c5;
+		const c5 = this.grid.editing ? false : this.gameOverlay.click(p);
+		const c6 = this.grid.editing ? this.newButton.click(p) : false;
+		return c0 || c1 || c2 || c3 || c4 || c5 || c6;
 	}
 
 	draw(ctx) {
-		this.gameOverlay.draw(ctx);
 		if (this.grid.editing) {
 			this.minimap.draw(ctx);
 			this.save.draw(ctx);
+			this.newButton.draw(ctx);
+		} else {
+			this.gameOverlay.draw(ctx);
 		}
 		this.load.draw(ctx);
 		if (this.palette && this.grid.editing) {
@@ -2857,6 +2873,7 @@ class EditorOverlay {
 	mousemove(p) {
 		this.save.mousemove(p);
 		this.load.mousemove(p);
+		this.newButton.mousemove(p);
 		if (this.palette) {
 			this.palette.mousemove(p);
 		}
@@ -2868,6 +2885,7 @@ class EditorOverlay {
 	mouseout() {
 		this.save.mouseout();
 		this.load.mouseout();
+		this.newButton.mousemove();
 		if (this.palette) {
 			this.palette.mouseout();
 		}
@@ -2961,11 +2979,12 @@ window.addEventListener('load', e => {
 			const gp = grid.getGridPoint(p);
 			const sp = grid.getSnapToGrid(gp);
 			const itemLocStr = locStr(grid.getLoc(sp));
-			for (const locStr in grid.terrain) {
+			delete grid.terrain[locStr];
+			/*for (const locStr in grid.terrain) {
 				if (itemLocStr == locStr) {
 					delete grid.terrain[locStr];
 				}
-			}
+			}*/
 			for (let i=0; i<grid.actors.length; i++) {
 				if (grid.actors[i].rect.contains(gp)) {
 					grid.actors.splice(i, 1);
