@@ -3167,6 +3167,17 @@ window.addEventListener('load', e => {
 	// Animation
 	let lastts;
 
+	// Animation for gamepad
+	let prevHorMove = false;
+	let prevVertMove = false;
+	let prevCratePull = false;
+	let prevThrowBomb = false;
+
+	// Gamepad debounce start and music buttons
+	let pressedZero = false;
+	let pressedThree = false;
+	let pressedNine = false;
+
 	function animate(t) {
 		if (lastts === undefined) {
 			lastts = t;
@@ -3177,6 +3188,169 @@ window.addEventListener('load', e => {
 			return;
 		}
 		lastts = t;
+		
+		// Gamepad
+		const gamepads = navigator.getGamepads();
+		let gp = null;
+		for (let i=0; i<gamepads.length; i++) {
+			if (gamepads[i] != null) {
+				gp = gamepads[i];
+				break;
+			}
+		}
+		if (gp) {
+			// Start
+			// Duplicated from GameOverlay but that's okay
+			if (gp.buttons[9].pressed && !pressedNine) {
+				grid.musicPlaying = true;
+				overlay.gameOverlay.started = true;
+				grid.sounds.playMusic(grid.themes[grid.curThemeIdx]);
+				grid.loadLevel('Gopher1');
+				pressedNine = true;
+			} else if (!gp.buttons[9].pressed) {
+				pressedNine = false;
+			}
+			// Music manipulation
+			// Duplicated from GameOverlay but that's okay
+			if (gp.buttons[0].pressed && !pressedZero) {
+				// Switch music
+				grid.musicPlaying = true;
+				grid.curThemeIdx = (grid.curThemeIdx+1)%grid.themes.length;
+				grid.sounds.playMusic(grid.themes[grid.curThemeIdx]);
+				pressedZero = true;
+			} else if (!gp.buttons[0].pressed) {
+				pressedZero = false;
+			}
+			if (gp.buttons[3].pressed && !pressedThree) {
+				// Turn music on/off
+				grid.musicPlaying = !grid.musicPlaying;
+				if (grid.musicPlaying) {
+					grid.sounds.playMusic(grid.themes[grid.curThemeIdx]);
+				} else {
+					grid.sounds.stopMusic(grid.themes[grid.curThemeIdx]);
+				}
+				pressedThree = true;
+			} else if (!gp.buttons[3].pressed) {
+				pressedThree = false;
+			}
+			// Horizontal Movement
+			if (gp.axes[0] == '-1') {
+				canvas.dispatchEvent(
+					new KeyboardEvent('keydown', {
+						key: 'a',
+						code: 'a',
+						bubbles: true,
+						cancelable: true
+					}));
+				prevHorMove = true;
+			}
+			if (gp.axes[0] == '1') {
+				canvas.dispatchEvent(
+					new KeyboardEvent('keydown', {
+						key: 'd',
+						code: 'd',
+						bubbles: true,
+						cancelable: true
+					}));
+				prevHorMove = true;
+			}
+			if (gp.axes[0] == '0' && prevHorMove) {
+				canvas.dispatchEvent(
+					new KeyboardEvent('keyup', {
+						key: 'a',
+						code: 'a',
+						bubbles: true,
+						cancelable: true
+					}));
+				canvas.dispatchEvent(
+					new KeyboardEvent('keyup', {
+						key: 'd',
+						code: 'd',
+						bubbles: true,
+						cancelable: true
+					}));
+				prevHorMove = false;
+			}
+			// Vertical Movement
+			if (gp.axes[1] == '-1') {
+				canvas.dispatchEvent(
+					new KeyboardEvent('keydown', {
+						key: 'w',
+						code: 'w',
+						bubbles: true,
+						cancelable: true
+					}));
+				prevVertMove = true;
+			}
+			if (gp.axes[1] == '1') {
+				canvas.dispatchEvent(
+					new KeyboardEvent('keydown', {
+						key: 's',
+						code: 's',
+						bubbles: true,
+						cancelable: true
+					}));
+				prevVertMove = true;
+			}
+			if (gp.axes[1] == '0' && prevVertMove) {
+				canvas.dispatchEvent(
+					new KeyboardEvent('keyup', {
+						key: 'w',
+						code: 'w',
+						bubbles: true,
+						cancelable: true
+					}));
+				canvas.dispatchEvent(
+					new KeyboardEvent('keyup', {
+						key: 's',
+						code: 's',
+						bubbles: true,
+						cancelable: true
+					}));
+				prevVertMove = false;
+			}
+			// Pull crate
+			if (gp.buttons[2].pressed) {
+				canvas.dispatchEvent(
+					new KeyboardEvent('keydown', {
+						key: ' ',
+						code: ' ',
+						bubbles: true,
+						cancelable: true
+					}));
+				prevCratePull = true;
+			} else if (prevCratePull) {
+				canvas.dispatchEvent(
+					new KeyboardEvent('keyup', {
+						key: ' ',
+						code: ' ',
+						bubbles: true,
+						cancelable: true
+					}));
+				prevCratePull = false;
+			}
+			// Throw bomb
+			if (gp.buttons[1].pressed) {
+				canvas.dispatchEvent(
+					new KeyboardEvent('keydown', {
+						key: 'e',
+						code: 'e',
+						bubbles: true,
+						cancelable: true
+					}));
+				prevThrowBomb = true;
+			} else if (prevThrowBomb) {
+				canvas.dispatchEvent(
+					new KeyboardEvent('keyup', {
+						key: 'e',
+						code: 'e',
+						bubbles: true,
+						cancelable: true
+					}));
+				prevThrowBomb = false;
+			}
+		}
+
 		grid.tick();
 		repaint();
 		requestAnimationFrame(animate);
