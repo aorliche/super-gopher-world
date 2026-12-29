@@ -53,6 +53,45 @@ const BUTTON_PAD = 12;		// Padding around text in button
 const TEXT_FG = '#f81';		// Label text color in menu
 const TEXT_SIZE = 42;		// Size of text in menu
 
+// Gamepad presets
+const BUTTON_A = [1, 1];
+const BUTTON_B = [2, 0];
+const BUTTON_X = [0, 3];
+const BUTTON_Y = [3, 2];
+const BUTTON_START = [9, 9];
+
+function leftPressed(gp, preset) {
+	if (preset == 0) {
+		return gp.axes[0] == -1;
+	} else if (preset == 1) {
+		return gp.buttons[14] ? gp.buttons[14].pressed : false;
+	}
+}
+
+function rightPressed(gp, preset) {
+	if (preset == 0) {
+		return gp.axes[0] == 1;
+	} else if (preset == 1) {
+		return gp.buttons[15] ? gp.buttons[15].pressed : false;
+	}
+}
+
+function upPressed(gp, preset) {
+	if (preset == 0) {
+		return gp.axes[1] == -1;
+	} else if (preset == 1) {
+		return gp.buttons[12] ? gp.buttons[12].pressed : false;
+	}
+}
+
+function downPressed(gp, preset) {
+	if (preset == 0) {
+		return gp.axes[1] == 1;
+	} else if (preset == 1) {
+		return gp.buttons[13] ? gp.buttons[13].pressed : false;
+	}
+}
+
 // For terrain snapping to grid
 function locStr(p) {
 	return p.x + ',' + p.y;
@@ -3168,15 +3207,17 @@ window.addEventListener('load', e => {
 	let lastts;
 
 	// Animation for gamepad
-	let prevHorMove = false;
-	let prevVertMove = false;
+	let prevLeft = false;
+	let prevRight = false;
+	let prevUp = false;
+	let prevDown = false;
 	let prevCratePull = false;
 	let prevThrowBomb = false;
 
 	// Gamepad debounce start and music buttons
-	let pressedZero = false;
-	let pressedThree = false;
-	let pressedNine = false;
+	let pressedX = false;
+	let pressedY = false;
+	let pressedStart = false;
 
 	function animate(t) {
 		if (lastts === undefined) {
@@ -3190,6 +3231,7 @@ window.addEventListener('load', e => {
 		lastts = t;
 		
 		// Gamepad
+		const preset = $('#gamepad-select').selectedIndex;
 		const gamepads = navigator.getGamepads();
 		let gp = null;
 		for (let i=0; i<gamepads.length; i++) {
@@ -3201,27 +3243,27 @@ window.addEventListener('load', e => {
 		if (gp) {
 			// Start
 			// Duplicated from GameOverlay but that's okay
-			if (gp.buttons[9].pressed && !pressedNine) {
+			if (gp.buttons[9].pressed && !pressedStart) {
 				grid.musicPlaying = true;
 				overlay.gameOverlay.started = true;
 				grid.sounds.playMusic(grid.themes[grid.curThemeIdx]);
 				grid.loadLevel('Gopher1');
-				pressedNine = true;
+				pressedStart = true;
 			} else if (!gp.buttons[9].pressed) {
-				pressedNine = false;
+				pressedStart = false;
 			}
 			// Music manipulation
 			// Duplicated from GameOverlay but that's okay
-			if (gp.buttons[0].pressed && !pressedZero) {
+			if (gp.buttons[BUTTON_X[preset]].pressed && !pressedX) {
 				// Switch music
 				grid.musicPlaying = true;
 				grid.curThemeIdx = (grid.curThemeIdx+1)%grid.themes.length;
 				grid.sounds.playMusic(grid.themes[grid.curThemeIdx]);
-				pressedZero = true;
-			} else if (!gp.buttons[0].pressed) {
-				pressedZero = false;
+				pressedX = true;
+			} else if (!gp.buttons[BUTTON_X[preset]].pressed) {
+				pressedX = false;
 			}
-			if (gp.buttons[3].pressed && !pressedThree) {
+			if (gp.buttons[BUTTON_Y[preset]].pressed && !pressedY) {
 				// Turn music on/off
 				grid.musicPlaying = !grid.musicPlaying;
 				if (grid.musicPlaying) {
@@ -3229,12 +3271,12 @@ window.addEventListener('load', e => {
 				} else {
 					grid.sounds.stopMusic(grid.themes[grid.curThemeIdx]);
 				}
-				pressedThree = true;
-			} else if (!gp.buttons[3].pressed) {
-				pressedThree = false;
+				pressedY = true;
+			} else if (!gp.buttons[BUTTON_Y[preset]].pressed) {
+				pressedY = false;
 			}
 			// Horizontal Movement
-			if (gp.axes[0] == '-1') {
+			if (leftPressed(gp, preset) && !prevLeft) {
 				canvas.dispatchEvent(
 					new KeyboardEvent('keydown', {
 						key: 'a',
@@ -3242,19 +3284,8 @@ window.addEventListener('load', e => {
 						bubbles: true,
 						cancelable: true
 					}));
-				prevHorMove = true;
-			}
-			if (gp.axes[0] == '1') {
-				canvas.dispatchEvent(
-					new KeyboardEvent('keydown', {
-						key: 'd',
-						code: 'd',
-						bubbles: true,
-						cancelable: true
-					}));
-				prevHorMove = true;
-			}
-			if (gp.axes[0] == '0' && prevHorMove) {
+				prevLeft = true;
+			} else if (!leftPressed(gp, preset) && prevLeft) {
 				canvas.dispatchEvent(
 					new KeyboardEvent('keyup', {
 						key: 'a',
@@ -3262,6 +3293,18 @@ window.addEventListener('load', e => {
 						bubbles: true,
 						cancelable: true
 					}));
+				prevLeft = false;
+			}
+			if (rightPressed(gp, preset) && !prevRight) {
+				canvas.dispatchEvent(
+					new KeyboardEvent('keydown', {
+						key: 'd',
+						code: 'd',
+						bubbles: true,
+						cancelable: true
+					}));
+				prevRight = true;
+			} else if (!rightPressed(gp, preset) && prevRight) {
 				canvas.dispatchEvent(
 					new KeyboardEvent('keyup', {
 						key: 'd',
@@ -3269,10 +3312,10 @@ window.addEventListener('load', e => {
 						bubbles: true,
 						cancelable: true
 					}));
-				prevHorMove = false;
+				prevRight = false;
 			}
 			// Vertical Movement
-			if (gp.axes[1] == '-1') {
+			if (upPressed(gp, preset) && !prevUp) {
 				canvas.dispatchEvent(
 					new KeyboardEvent('keydown', {
 						key: 'w',
@@ -3280,19 +3323,8 @@ window.addEventListener('load', e => {
 						bubbles: true,
 						cancelable: true
 					}));
-				prevVertMove = true;
-			}
-			if (gp.axes[1] == '1') {
-				canvas.dispatchEvent(
-					new KeyboardEvent('keydown', {
-						key: 's',
-						code: 's',
-						bubbles: true,
-						cancelable: true
-					}));
-				prevVertMove = true;
-			}
-			if (gp.axes[1] == '0' && prevVertMove) {
+				prevUp = true;
+			} else if (!upPressed(gp, preset) && prevUp) {
 				canvas.dispatchEvent(
 					new KeyboardEvent('keyup', {
 						key: 'w',
@@ -3300,6 +3332,18 @@ window.addEventListener('load', e => {
 						bubbles: true,
 						cancelable: true
 					}));
+				prevUp = false;
+			}
+			if (downPressed(gp, preset) && !prevDown) {
+				canvas.dispatchEvent(
+					new KeyboardEvent('keydown', {
+						key: 's',
+						code: 's',
+						bubbles: true,
+						cancelable: true
+					}));
+				prevDown = true;
+			} else if (!downPressed(gp, preset) && prevDown) {
 				canvas.dispatchEvent(
 					new KeyboardEvent('keyup', {
 						key: 's',
@@ -3307,10 +3351,10 @@ window.addEventListener('load', e => {
 						bubbles: true,
 						cancelable: true
 					}));
-				prevVertMove = false;
+				prevDown = false;
 			}
 			// Pull crate
-			if (gp.buttons[2].pressed) {
+			if (gp.buttons[BUTTON_B[preset]].pressed) {
 				canvas.dispatchEvent(
 					new KeyboardEvent('keydown', {
 						key: ' ',
@@ -3330,7 +3374,7 @@ window.addEventListener('load', e => {
 				prevCratePull = false;
 			}
 			// Throw bomb
-			if (gp.buttons[1].pressed) {
+			if (gp.buttons[BUTTON_A[preset]].pressed) {
 				canvas.dispatchEvent(
 					new KeyboardEvent('keydown', {
 						key: 'e',
